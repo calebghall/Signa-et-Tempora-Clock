@@ -1771,48 +1771,37 @@
             }
             events.sort((a, b) => a.ms - b.ms);
 
-            // 3. Assemble the iCalendar document
+            // 3. Assemble iCalendar event blocks (compact: no per-event LOCATION, short DESCRIPTION)
             status.innerText = 'Writing file...';
             await icsYield();
 
-            const lines = [];
-            const L = s => lines.push(icsFold(s));
             const nowStamp = icsStamp(Date.now());
             const latTag = currentLat.toFixed(3), lonTag = currentLon.toFixed(3);
             const usedUids = new Set();
             const uid = (key, dateKey) => {
-                let u = `${key}-${dateKey}-${latTag}_${lonTag}@signa-et-tempora`;
+                let u = `${key}-${dateKey}-${latTag}_${lonTag}@sett`;
                 let n = 1;
-                while (usedUids.has(u)) u = `${key}-${dateKey}-${latTag}_${lonTag}-${n++}@signa-et-tempora`;
+                while (usedUids.has(u)) u = `${key}-${dateKey}-${latTag}_${lonTag}-${n++}@sett`;
                 usedUids.add(u);
                 return u;
             };
-            const alarm = (summary) => {
-                if (!wantAlarm) return;
-                L('BEGIN:VALARM'); L('ACTION:DISPLAY'); L('DESCRIPTION:' + icsEscape(summary)); L('TRIGGER:PT0S'); L('END:VALARM');
-            };
-
-            L('BEGIN:VCALENDAR');
-            L('VERSION:2.0');
-            L('PRODID:-//Signa et Tempora Clock//Liturgical Hours//EN');
-            L('CALSCALE:GREGORIAN');
-            L('X-WR-CALNAME:' + icsEscape(`Signa et Tempora - ${city}`));
-            L('X-WR-TIMEZONE:' + tz);
+            const blocks = [];
+            const mk = (fn) => { const ls = []; fn(s => ls.push(icsFold(s))); blocks.push(ls.join('\r\n') + '\r\n'); };
 
             for (const ev of events) {
                 const p = icsLocalDateParts(ev.ms, tz);
                 const dateKey = `${p.y}${String(p.m).padStart(2, '0')}${String(p.d).padStart(2, '0')}`;
-                L('BEGIN:VEVENT');
-                L('UID:' + uid(ev.key, dateKey));
-                L('DTSTAMP:' + nowStamp);
-                L('DTSTART:' + icsStamp(ev.ms));
-                L('DTEND:' + icsStamp(ev.ms + 15 * 60000));
-                L('SUMMARY:' + icsEscape(ev.label));
-                L('LOCATION:' + icsEscape(locLabel));
-                L('DESCRIPTION:' + icsEscape(`${ev.extra}\n${locLabel}, ${tz}`));
-                L('TRANSP:TRANSPARENT');
-                alarm(ev.label);
-                L('END:VEVENT');
+                mk(L => {
+                    L('BEGIN:VEVENT');
+                    L('UID:' + uid(ev.key, dateKey));
+                    L('DTSTAMP:' + nowStamp);
+                    L('DTSTART:' + icsStamp(ev.ms));
+                    L('DURATION:PT15M');
+                    L('SUMMARY:' + icsEscape(ev.label));
+                    L('TRANSP:TRANSPARENT');
+                    if (wantAlarm) { L('BEGIN:VALARM'); L('ACTION:DISPLAY'); L('DESCRIPTION:' + icsEscape(ev.label)); L('TRIGGER:PT0S'); L('END:VALARM'); }
+                    L('END:VEVENT');
+                });
             }
 
             // Roman / ecclesiastical lunar date as all-day events (top of the panel)
@@ -1827,34 +1816,59 @@
                     const next = new Date(cur + ICS_DAY_MS);
                     let phrase = LiturgicalLogic.getFullLatinPhrasing(y, mo, d);
                     phrase = phrase.charAt(0).toUpperCase() + phrase.slice(1);
-                    L('BEGIN:VEVENT');
-                    L('UID:' + uid('latin', ymd(y, mo, d)));
-                    L('DTSTAMP:' + nowStamp);
-                    L('DTSTART;VALUE=DATE:' + ymd(y, mo, d));
-                    L('DTEND;VALUE=DATE:' + ymd(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate()));
-                    L('SUMMARY:' + icsEscape(phrase));
-                    L('DESCRIPTION:' + icsEscape('Roman and Ecclesiastical Lunar Date'));
-                    L('TRANSP:TRANSPARENT');
-                    L('END:VEVENT');
+                    mk(L => {
+                        L('BEGIN:VEVENT');
+                        L('UID:' + uid('latin', ymd(y, mo, d)));
+                        L('DTSTAMP:' + nowStamp);
+                        L('DTSTART;VALUE=DATE:' + ymd(y, mo, d));
+                        L('DTEND;VALUE=DATE:' + ymd(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate()));
+                        L('SUMMARY:' + icsEscape(phrase));
+                        L('TRANSP:TRANSPARENT');
+                        L('END:VEVENT');
+                    });
                     cur += ICS_DAY_MS;
                     if (++k % 500 === 0) await icsYield();
                 }
             }
 
-            L('END:VCALENDAR');
+            // 4. Split into parts: Google Calendar rejects/stalls on imports over 1 MB, so each part
+            //    is capped at ~900 KB.
+            const enc = new TextEncoder();
+            const header = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Signa et Tempora Clock//Liturgical Hours//EN', 'CALSCALE:GREGORIAN',
+                icsFold('X-WR-CALNAME:' + icsEscape(`Signa et Tempora - ${city}`)), 'X-WR-TIMEZONE:' + tz].join('\r\n') + '\r\n';
+            const footer = 'END:VCALENDAR\r\n';
+            const MAX_BYTES = 900000, MAX_EVENTS = 100000;
+            const parts = [];
+            let curBlocks = [], curBytes = 0;
+            for (const b of blocks) {
+                const nb = enc.encode(b).length;
+                if (curBlocks.length && (curBytes + nb > MAX_BYTES || curBlocks.length >= MAX_EVENTS)) {
+                    parts.push(curBlocks); curBlocks = []; curBytes = 0;
+                }
+                curBlocks.push(b); curBytes += nb;
+            }
+            if (curBlocks.length) parts.push(curBlocks);
 
-            const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/calendar;charset=utf-8' });
             const slug = city.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'location';
-            const fname = `signa-et-tempora_${slug}_${startVal}_${years}y.ics`;
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url; a.download = fname;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 10000);
+            const names = [];
+            for (let i = 0; i < parts.length; i++) {
+                const blob = new Blob([header + parts[i].join('') + footer], { type: 'text/calendar;charset=utf-8' });
+                const suffix = parts.length > 1 ? `_part${String(i + 1).padStart(2, '0')}of${String(parts.length).padStart(2, '0')}` : '';
+                const fname = `signa-et-tempora_${slug}_${startVal}_${years}y${suffix}.ics`;
+                names.push(fname);
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url; a.download = fname;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 15000);
+                status.innerText = `Downloading part ${i + 1} of ${parts.length}...`;
+                if (i < parts.length - 1) await new Promise(r => setTimeout(r, 700));
+            }
 
-            status.innerText = `Exported ${events.length.toLocaleString()} timed events` + (wantLatin ? ' + daily Roman/lunar dates' : '') + ` \u2192 ${fname}`;
+            status.innerText = `Exported ${events.length.toLocaleString()} timed events` + (wantLatin ? ' + daily Roman/lunar dates' : '') +
+                (parts.length > 1 ? ` in ${parts.length} files (import each one; Google Calendar limits imports to 1 MB). Allow multiple downloads if the browser asks.` : ` \u2192 ${names[0]}`);
         } catch (err) {
             console.error(err);
             status.innerText = 'Export failed: ' + (err && err.message ? err.message : err);
