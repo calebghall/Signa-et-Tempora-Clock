@@ -197,6 +197,45 @@
             outline-offset: 2px;
         }
 
+        /* Calendar export box (Today's Details drawer) */
+        .export-box {
+            background: rgba(0,0,0,0.2);
+            border-radius: 12px;
+            padding: 16px 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            border-left: 3px solid var(--accent-day);
+        }
+        .export-title {
+            color: var(--accent-day);
+            font-size: 10px;
+            font-weight: bold;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+        }
+        .export-note { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-muted); }
+        .export-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+        .export-row label.export-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-muted); }
+        .export-row .date-input { padding: 10px 12px; font-size: 15px; }
+        .export-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px 16px; }
+        .export-check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text-main); cursor: pointer; }
+        .export-check input { accent-color: var(--accent-day); width: 16px; height: 16px; }
+        button.export-btn {
+            padding: 12px 22px;
+            border: none;
+            border-radius: 12px;
+            background: var(--accent-day);
+            color: #000;
+            font-weight: 600;
+            font-size: 16px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        button.export-btn:hover { background: #f59e0b; }
+        button.export-btn:disabled { opacity: 0.5; cursor: wait; }
+        .export-status { font-size: 13px; color: var(--text-muted); min-height: 1.2em; word-break: break-word; }
+
         /* Expanding Panels inside Normal Flow */
         .drawer-panel {
             max-height: 0;
@@ -629,6 +668,35 @@
             <div class="info-row"><span>Dusk</span><span id="infoDusk">--:--</span></div>
             <div class="info-row"><span>Third Hour of Night</span><span id="infoThirdNight">--:--</span></div>
             <div class="info-row"><span>Midnight</span><span id="infoMidnightUpcoming">--:--</span></div>
+        </div>
+
+        <div class="export-box" id="icsExport">
+            <span class="export-title">Export to Calendar (.ics)</span>
+            <p class="export-note">Exports the times above for <span id="icsLocLabel">the current location</span>. Works with Apple Calendar, Google Calendar, Outlook and any iCalendar app. Times are stored as absolute instants, so they appear correctly in the calendar's own timezone.</p>
+            <div class="export-row">
+                <label class="export-field">Start date
+                    <input type="date" id="icsStart" class="date-input" onchange="updateIcsEstimate()">
+                </label>
+                <label class="export-field">Span
+                    <select id="icsYears" class="date-input" onchange="updateIcsEstimate()">
+                        <option value="1" selected>1 year</option>
+                        <option value="2">2 years</option>
+                        <option value="3">3 years</option>
+                        <option value="5">5 years</option>
+                        <option value="10">10 years</option>
+                    </select>
+                </label>
+            </div>
+            <div class="export-checks" id="icsEventChecks"></div>
+            <div class="export-checks">
+                <label class="export-check"><input type="checkbox" id="icsLatinDate" checked onchange="updateIcsEstimate()"> Roman / lunar date (all-day)</label>
+                <label class="export-check"><input type="checkbox" id="icsAlarm"> Alert at event time</label>
+            </div>
+            <div class="export-row">
+                <button class="export-btn" id="icsExportBtn" onclick="exportCalendarICS()">Download .ics</button>
+                <span class="export-status" id="icsEstimate"></span>
+            </div>
+            <div class="export-status" id="icsStatus"></div>
         </div>
     </div>
 
@@ -1483,6 +1551,319 @@
         `;
     }
 
+    // ================= CALENDAR (.ics) EXPORT =================
+    // Generates every time listed in the "Today's Details" panel for a span of
+    // years at the selected location. All DTSTART values are written in UTC so
+    // every calendar app places them at the correct instant.
+    const ICS_EVENT_DEFS = [
+        { key: 'dawn',       label: 'Dawn' },
+        { key: 'sunrise',    label: 'Sunrise' },
+        { key: 'third',      label: 'Third Hour' },
+        { key: 'sixth',      label: 'Sixth Hour (Solar Midday)' },
+        { key: 'ninth',      label: 'Ninth Hour' },
+        { key: 'sunset',     label: 'Sunset' },
+        { key: 'dusk',       label: 'Dusk' },
+        { key: 'thirdNight', label: 'Third Hour of Night' },
+        { key: 'midnight',   label: 'Midnight' }
+    ];
+    const ICS_DAY_MS = 86400000;
+    let icsUIReady = false;
+    let icsBusy = false;
+
+    function initIcsExportUI() {
+        if (icsUIReady) return;
+        const box = document.getElementById('icsEventChecks');
+        if (!box) return;
+        box.innerHTML = ICS_EVENT_DEFS.map(d =>
+            `<label class="export-check"><input type="checkbox" id="icsEv_${d.key}" checked onchange="updateIcsEstimate()"> ${d.label}</label>`
+        ).join('');
+        const startInput = document.getElementById('icsStart');
+        if (startInput && !startInput.value) {
+            const p = icsLocalDateParts(Date.now(), icsResolveTz());
+            startInput.value = `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`;
+        }
+        icsUIReady = true;
+    }
+
+    function updateIcsEstimate() {
+        const el = document.getElementById('icsEstimate');
+        if (!el) return;
+        const years = parseInt(document.getElementById('icsYears').value, 10) || 1;
+        let perDay = ICS_EVENT_DEFS.filter(d => document.getElementById('icsEv_' + d.key)?.checked).length;
+        if (document.getElementById('icsLatinDate').checked) perDay += 1;
+        const total = Math.round(perDay * 365.25 * years);
+        el.innerText = `\u2248 ${total.toLocaleString()} events` + (total > 20000 ? ' (large file; some calendars import slowly)' : '');
+    }
+
+    function refreshIcsLocationLabel() {
+        const el = document.getElementById('icsLocLabel');
+        if (!el || currentLat === null) return;
+        const city = localStorage.getItem('unequalClockCity') || document.getElementById('cityInput').value || 'Current location';
+        el.innerText = `${city} (${currentLat.toFixed(2)}, ${currentLon.toFixed(2)}) \u00b7 ${icsResolveTz()}`;
+    }
+
+    // Timezone of the selected coordinates (tz.js lookup), falling back to the browser zone
+    function icsResolveTz() {
+        try {
+            const z = tzlookup(currentLat, currentLon);
+            if (z) return z;
+        } catch (e) {}
+        return Intl.DateTimeFormat().resolvedOptions().timeZone;
+    }
+
+    // --- timezone helpers (Intl only, no extra dependency) ---
+    function icsLocalDateParts(ms, tz) {
+        let parts;
+        try {
+            parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(ms));
+        } catch (e) {
+            parts = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(ms));
+        }
+        const g = t => parseInt(parts.find(p => p.type === t).value, 10);
+        return { y: g('year'), m: g('month'), d: g('day') };
+    }
+
+    function icsTzOffsetMs(utcMs, tz) {
+        let parts;
+        try {
+            parts = new Intl.DateTimeFormat('en-US', {
+                timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+                hour: '2-digit', minute: '2-digit', second: '2-digit'
+            }).formatToParts(new Date(utcMs));
+        } catch (e) { return -new Date(utcMs).getTimezoneOffset() * 60000; }
+        const g = t => parseInt(parts.find(p => p.type === t).value, 10);
+        return Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'), g('second')) - Math.floor(utcMs / 1000) * 1000;
+    }
+
+    // UTC instant of local 00:00 on y-m-d (m is 0-based) in timezone tz
+    function icsLocalMidnightUtc(y, m, d, tz) {
+        const guess = Date.UTC(y, m, d);
+        const t = guess - icsTzOffsetMs(guess, tz);
+        return guess - icsTzOffsetMs(t, tz);
+    }
+
+    // --- iCalendar text helpers ---
+    function icsEscape(s) {
+        return String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+    }
+
+    function icsFold(line) {
+        const enc = new TextEncoder();
+        if (enc.encode(line).length <= 75) return line;
+        let out = '', cur = '', len = 0;
+        for (const ch of line) {
+            const b = enc.encode(ch).length;
+            if (len + b > 75) { out += cur + '\r\n'; cur = ' '; len = 1; }
+            cur += ch; len += b;
+        }
+        return out + cur;
+    }
+
+    function icsStamp(ms) {
+        return new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    }
+
+    function icsFmtDuration(ms) {
+        const mins = Math.round(ms / 60000);
+        return mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m`;
+    }
+
+    const icsYield = () => new Promise(r => setTimeout(r, 0));
+
+    // Collect every sunrise (dir=+1) or sunset (dir=-1) in [fromMs, toMs]
+    async function icsCollectSunEvents(dir, observer, fromMs, toMs, onTick) {
+        const out = [];
+        let t = fromMs, n = 0;
+        while (t < toMs) {
+            const r = Astronomy.SearchRiseSet(Astronomy.Body.Sun, observer, dir, new Astronomy.AstroTime(new Date(t)), 2);
+            if (!r) { t += 2 * ICS_DAY_MS; continue; }   // polar day / night: no event in window
+            out.push(Math.round(r.date.getTime() / 60000) * 60000);
+            t = r.date.getTime() + 6 * 3600000;
+            if (++n % 150 === 0) { onTick(t); await icsYield(); }
+        }
+        return out;
+    }
+
+    async function exportCalendarICS() {
+        if (icsBusy) return;
+        if (currentLat === null || currentLon === null) return;
+        initIcsExportUI();
+
+        const status = document.getElementById('icsStatus');
+        const btn = document.getElementById('icsExportBtn');
+        const tz = icsResolveTz();
+        const years = parseInt(document.getElementById('icsYears').value, 10) || 1;
+        const wantLatin = document.getElementById('icsLatinDate').checked;
+        const wantAlarm = document.getElementById('icsAlarm').checked;
+        const selected = new Set(ICS_EVENT_DEFS.filter(d => document.getElementById('icsEv_' + d.key).checked).map(d => d.key));
+
+        if (selected.size === 0 && !wantLatin) { status.innerText = 'Select at least one item to export.'; return; }
+
+        const startVal = document.getElementById('icsStart').value;
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(startVal);
+        if (!m) { status.innerText = 'Select a valid start date.'; return; }
+        const sy = +m[1], sm = +m[2] - 1, sd = +m[3];
+        const startMs = icsLocalMidnightUtc(sy, sm, sd, tz);
+        const endMs = icsLocalMidnightUtc(sy + years, sm, sd, tz);
+
+        icsBusy = true;
+        btn.disabled = true;
+        const city = localStorage.getItem('unequalClockCity') || document.getElementById('cityInput').value || 'Current location';
+        const locLabel = `${city} (${currentLat.toFixed(4)}, ${currentLon.toFixed(4)})`;
+
+        try {
+            const observer = new Astronomy.Observer(currentLat, currentLon, 0);
+            const span = endMs - startMs;
+            const progress = (phase, t) => {
+                const pct = Math.max(0, Math.min(100, Math.round(((t - startMs) / span) * 100)));
+                status.innerText = `${phase} ${pct}%`;
+            };
+
+            // 1. Sunrise / sunset chains (padded by 3 days either side for night pairing)
+            const from = startMs - 3 * ICS_DAY_MS, to = endMs + 3 * ICS_DAY_MS;
+            const rises = await icsCollectSunEvents(+1, observer, from, to, t => progress('Computing sunrises', t));
+            const sets  = await icsCollectSunEvents(-1, observer, from, to, t => progress('Computing sunsets', t));
+
+            // 2. Derive all panel times per solar day
+            const events = [];
+            const push = (key, label, ms, extra) => {
+                if (!selected.has(key)) return;
+                if (ms < startMs || ms >= endMs) return;
+                events.push({ key, label, ms: Math.round(ms / 60000) * 60000, extra });
+            };
+
+            let sIdx = 0, prevSet = null, processed = 0;
+            for (let i = 0; i < rises.length; i++) {
+                const sr = rises[i];
+                while (sIdx < sets.length && sets[sIdx] <= sr) { prevSet = sets[sIdx]; sIdx++; }
+                if (sIdx >= sets.length) break;
+                const ss = sets[sIdx];
+                const nextSr = rises[i + 1];
+                if (nextSr !== undefined && ss >= nextSr) continue;   // malformed pairing (polar edge)
+
+                const dayHr = (ss - sr) / 12;
+                const dayNote = `Unequal day hour: ${icsFmtDuration(dayHr)}`;
+
+                // Dawn: first civil-twilight (-6 deg) rise after previous sunset, before sunrise
+                if (selected.has('dawn')) {
+                    const from = prevSet !== null ? prevSet : sr - ICS_DAY_MS;
+                    const dw = Astronomy.SearchAltitude(Astronomy.Body.Sun, observer, +1, new Astronomy.AstroTime(new Date(from)), 1, -6);
+                    if (dw && dw.date.getTime() < sr) push('dawn', 'Dawn', dw.date.getTime(), 'Civil dawn (Sun 6\u00b0 below horizon)');
+                }
+                push('sunrise', 'Sunrise', sr, dayNote);
+                push('third', 'Third Hour', sr + dayHr * 3, dayNote);
+                push('sixth', 'Sixth Hour (Solar Midday)', sr + dayHr * 6, dayNote);
+                push('ninth', 'Ninth Hour', sr + dayHr * 9, dayNote);
+                push('sunset', 'Sunset', ss, dayNote);
+
+                if (nextSr !== undefined) {
+                    const nightHr = (nextSr - ss) / 12;
+                    const nightNote = `Unequal night hour: ${icsFmtDuration(nightHr)}`;
+                    if (selected.has('dusk')) {
+                        const dk = Astronomy.SearchAltitude(Astronomy.Body.Sun, observer, -1, new Astronomy.AstroTime(new Date(ss)), 1, -6);
+                        if (dk && dk.date.getTime() < nextSr) push('dusk', 'Dusk', dk.date.getTime(), 'Civil dusk (Sun 6\u00b0 below horizon)');
+                    }
+                    push('thirdNight', 'Third Hour of Night', ss + nightHr * 3, nightNote);
+                    push('midnight', 'Midnight', ss + (nextSr - ss) / 2, nightNote);
+                }
+
+                if (++processed % 120 === 0) { progress('Building events', sr); await icsYield(); }
+            }
+            events.sort((a, b) => a.ms - b.ms);
+
+            // 3. Assemble the iCalendar document
+            status.innerText = 'Writing file...';
+            await icsYield();
+
+            const lines = [];
+            const L = s => lines.push(icsFold(s));
+            const nowStamp = icsStamp(Date.now());
+            const latTag = currentLat.toFixed(3), lonTag = currentLon.toFixed(3);
+            const usedUids = new Set();
+            const uid = (key, dateKey) => {
+                let u = `${key}-${dateKey}-${latTag}_${lonTag}@signa-et-tempora`;
+                let n = 1;
+                while (usedUids.has(u)) u = `${key}-${dateKey}-${latTag}_${lonTag}-${n++}@signa-et-tempora`;
+                usedUids.add(u);
+                return u;
+            };
+            const alarm = (summary) => {
+                if (!wantAlarm) return;
+                L('BEGIN:VALARM'); L('ACTION:DISPLAY'); L('DESCRIPTION:' + icsEscape(summary)); L('TRIGGER:PT0S'); L('END:VALARM');
+            };
+
+            L('BEGIN:VCALENDAR');
+            L('VERSION:2.0');
+            L('PRODID:-//Signa et Tempora Clock//Liturgical Hours//EN');
+            L('CALSCALE:GREGORIAN');
+            L('X-WR-CALNAME:' + icsEscape(`Signa et Tempora - ${city}`));
+            L('X-WR-TIMEZONE:' + tz);
+
+            for (const ev of events) {
+                const p = icsLocalDateParts(ev.ms, tz);
+                const dateKey = `${p.y}${String(p.m).padStart(2, '0')}${String(p.d).padStart(2, '0')}`;
+                L('BEGIN:VEVENT');
+                L('UID:' + uid(ev.key, dateKey));
+                L('DTSTAMP:' + nowStamp);
+                L('DTSTART:' + icsStamp(ev.ms));
+                L('DTEND:' + icsStamp(ev.ms + 15 * 60000));
+                L('SUMMARY:' + icsEscape(ev.label));
+                L('LOCATION:' + icsEscape(locLabel));
+                L('DESCRIPTION:' + icsEscape(`${ev.extra}\n${locLabel}, ${tz}`));
+                L('TRANSP:TRANSPARENT');
+                alarm(ev.label);
+                L('END:VEVENT');
+            }
+
+            // Roman / ecclesiastical lunar date as all-day events (top of the panel)
+            if (wantLatin) {
+                const ymd = (y, mo, d) => `${y}${String(mo).padStart(2, '0')}${String(d).padStart(2, '0')}`;
+                let cur = Date.UTC(sy, sm, sd);
+                const last = Date.UTC(sy + years, sm, sd);
+                let k = 0;
+                while (cur < last) {
+                    const dt = new Date(cur);
+                    const y = dt.getUTCFullYear(), mo = dt.getUTCMonth() + 1, d = dt.getUTCDate();
+                    const next = new Date(cur + ICS_DAY_MS);
+                    let phrase = LiturgicalLogic.getFullLatinPhrasing(y, mo, d);
+                    phrase = phrase.charAt(0).toUpperCase() + phrase.slice(1);
+                    L('BEGIN:VEVENT');
+                    L('UID:' + uid('latin', ymd(y, mo, d)));
+                    L('DTSTAMP:' + nowStamp);
+                    L('DTSTART;VALUE=DATE:' + ymd(y, mo, d));
+                    L('DTEND;VALUE=DATE:' + ymd(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate()));
+                    L('SUMMARY:' + icsEscape(phrase));
+                    L('DESCRIPTION:' + icsEscape('Roman and Ecclesiastical Lunar Date'));
+                    L('TRANSP:TRANSPARENT');
+                    L('END:VEVENT');
+                    cur += ICS_DAY_MS;
+                    if (++k % 500 === 0) await icsYield();
+                }
+            }
+
+            L('END:VCALENDAR');
+
+            const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/calendar;charset=utf-8' });
+            const slug = city.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'location';
+            const fname = `signa-et-tempora_${slug}_${startVal}_${years}y.ics`;
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url; a.download = fname;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 10000);
+
+            status.innerText = `Exported ${events.length.toLocaleString()} timed events` + (wantLatin ? ' + daily Roman/lunar dates' : '') + ` \u2192 ${fname}`;
+        } catch (err) {
+            console.error(err);
+            status.innerText = 'Export failed: ' + (err && err.message ? err.message : err);
+        } finally {
+            icsBusy = false;
+            btn.disabled = false;
+        }
+    }
+
     function toggleLiturgicalMenu() {
         const panel = document.getElementById('liturgicalPanel');
         const btn = document.getElementById('calendarBtn');
@@ -1498,7 +1879,10 @@
         btn.classList.toggle('active');
 
         if (isOpen) {
-            updateLiturgicalData(); 
+            updateLiturgicalData();
+            initIcsExportUI();
+            refreshIcsLocationLabel();
+            updateIcsEstimate(); 
         }
     }
 
