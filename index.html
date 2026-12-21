@@ -197,44 +197,57 @@
             outline-offset: 2px;
         }
 
-        /* Calendar export box (Today's Details drawer) */
-        .export-box {
+        /* Horarium generator */
+        #horariumPanel.open { max-height: 12000px; }
+        .hor-box, .hor-card {
             background: rgba(0,0,0,0.2);
             border-radius: 12px;
             padding: 16px 20px;
             display: flex;
             flex-direction: column;
             gap: 14px;
-            border-left: 3px solid var(--accent-day);
         }
-        .export-title {
-            color: var(--accent-day);
-            font-size: 10px;
-            font-weight: bold;
-            letter-spacing: 2px;
-            text-transform: uppercase;
-        }
+        .hor-box { border-left: 3px solid var(--accent-day); }
+        .hor-card { gap: 12px; }
+        .export-title { color: var(--accent-day); font-size: 10px; font-weight: bold; letter-spacing: 2px; text-transform: uppercase; }
         .export-note { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-muted); }
-        .export-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-        .export-row label.export-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-muted); }
+        .export-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+        .export-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-muted); }
         .export-row .date-input { padding: 10px 12px; font-size: 15px; }
-        .export-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px 16px; }
+        .hor-num { width: 90px; }
+        .hor-title {
+            flex: 1; min-width: 140px; padding: 10px 12px; border: none; border-radius: 12px;
+            background: var(--input-bg); color: var(--text-main); font-size: 16px; font-weight: 600; outline: none; font-family: inherit;
+        }
+        .hor-x {
+            border: none; background: var(--input-bg); color: var(--text-muted); width: 40px; height: 40px;
+            border-radius: 12px; font-size: 22px; cursor: pointer; line-height: 1;
+        }
+        .hor-x:hover { color: #ef4444; }
+        .hor-days { display: flex; gap: 6px; }
+        .hor-chip {
+            width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.15);
+            background: transparent; color: var(--text-muted); font-size: 13px; font-weight: 600; cursor: pointer;
+        }
+        .hor-chip.on { background: var(--accent-day); color: #000; border-color: var(--accent-day); }
         .export-check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text-main); cursor: pointer; }
         .export-check input { accent-color: var(--accent-day); width: 16px; height: 16px; }
         button.export-btn {
-            padding: 12px 22px;
-            border: none;
-            border-radius: 12px;
-            background: var(--accent-day);
-            color: #000;
-            font-weight: 600;
-            font-size: 16px;
-            cursor: pointer;
-            transition: background 0.2s;
+            padding: 12px 22px; border: none; border-radius: 12px; background: var(--accent-day); color: #000;
+            font-weight: 600; font-size: 16px; cursor: pointer; transition: background 0.2s;
         }
         button.export-btn:hover { background: #f59e0b; }
         button.export-btn:disabled { opacity: 0.5; cursor: wait; }
+        button.export-btn.secondary { background: var(--input-bg); color: var(--text-main); font-size: 14px; padding: 10px 16px; }
+        button.export-btn.secondary:hover { background: #374151; }
         .export-status { font-size: 13px; color: var(--text-muted); min-height: 1.2em; word-break: break-word; }
+        .hor-scroll { overflow-x: auto; }
+        .hor-table { border-collapse: collapse; font-size: 14px; width: 100%; }
+        .hor-table th, .hor-table td { padding: 8px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid rgba(255,255,255,0.06); color: var(--text-main); font-variant-numeric: tabular-nums; }
+        .hor-table th { color: var(--accent-day); font-size: 12px; font-weight: 700; vertical-align: bottom; }
+        .hor-table th:first-child, .hor-table td:first-child { text-align: left; position: sticky; left: 0; background: #1a1a1f; }
+        .hor-table small { display: block; font-weight: 400; color: var(--text-muted); font-size: 11px; }
+        .hor-name { font-weight: 600; }
 
         /* Expanding Panels inside Normal Flow */
         .drawer-panel {
@@ -631,6 +644,9 @@
             <button class="icon-btn" id="calendarBtn" onclick="toggleLiturgicalMenu()" title="Today's Details">
                  <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
             </button>
+            <button class="icon-btn" id="horariumBtn" onclick="toggleHorarium()" title="Horarium Generator">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13"></path><path d="M8 12h13"></path><path d="M8 18h13"></path><path d="M3 6h.01"></path><path d="M3 12h.01"></path><path d="M3 18h.01"></path></svg>
+            </button>
             <button class="icon-btn" id="infoBtn" onclick="toggleInfo()" title="Info">
                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
             </button>
@@ -669,35 +685,67 @@
             <div class="info-row"><span>Third Hour of Night</span><span id="infoThirdNight">--:--</span></div>
             <div class="info-row"><span>Midnight</span><span id="infoMidnightUpcoming">--:--</span></div>
         </div>
+    </div>
 
-        <div class="export-box" id="icsExport">
-            <span class="export-title">Export to Calendar (.ics)</span>
-            <p class="export-note">Exports the times above for <span id="icsLocLabel">the current location</span>. Works with Apple Calendar, Google Calendar, Outlook and any iCalendar app. Times are stored as absolute instants, so they appear correctly in the calendar's own timezone.</p>
+    <!-- Horarium Generator Drawer -->
+    <div class="drawer-panel" id="horariumPanel">
+        <div class="panel-header">
+            <h3>Horarium Generator</h3>
+        </div>
+        <p class="export-note">Build a daily schedule for <span id="horLocLabel">the current location</span>. Each event is either a fixed clock time or tied to the variable hours (dawn, sunrise, the third/sixth/ninth hour, sunset, dusk, night hours, midnight) plus an optional offset. The variable times are averaged per season, so the calendar file holds a few recurring events instead of one per day.</p>
+
+        <div class="hor-box">
+            <span class="export-title">Calendar settings</span>
             <div class="export-row">
+                <label class="export-field">Time normalization
+                    <select id="horGrouping" class="date-input" onchange="horChanged()">
+                        <option value="4" selected>4 seasons (equinox / solstice)</option>
+                        <option value="8">8 sub-seasons</option>
+                        <option value="12">12 months</option>
+                        <option value="1">Year-round average</option>
+                    </select>
+                </label>
                 <label class="export-field">Start date
-                    <input type="date" id="icsStart" class="date-input" onchange="updateIcsEstimate()">
+                    <input type="date" id="horStart" class="date-input" onchange="horChanged()">
                 </label>
                 <label class="export-field">Span
-                    <select id="icsYears" class="date-input" onchange="updateIcsEstimate()">
+                    <select id="horYears" class="date-input" onchange="horChanged()">
                         <option value="1" selected>1 year</option>
                         <option value="2">2 years</option>
                         <option value="3">3 years</option>
                         <option value="5">5 years</option>
-                        <option value="10">10 years</option>
+                    </select>
+                </label>
+                <label class="export-field">Round to
+                    <select id="horStep" class="date-input" onchange="horChanged()">
+                        <option value="1">1 min</option>
+                        <option value="5" selected>5 min</option>
+                        <option value="10">10 min</option>
+                        <option value="15">15 min</option>
                     </select>
                 </label>
             </div>
-            <div class="export-checks" id="icsEventChecks"></div>
-            <div class="export-checks">
-                <label class="export-check"><input type="checkbox" id="icsLatinDate" checked onchange="updateIcsEstimate()"> Roman / lunar date (all-day)</label>
-                <label class="export-check"><input type="checkbox" id="icsAlarm"> Alert at event time</label>
-            </div>
-            <div class="export-row">
-                <button class="export-btn" id="icsExportBtn" onclick="exportCalendarICS()">Download .ics</button>
-                <span class="export-status" id="icsEstimate"></span>
-            </div>
-            <div class="export-status" id="icsStatus"></div>
+            <label class="export-check"><input type="checkbox" id="horAlarm" onchange="horChanged()"> Alert at event time</label>
         </div>
+
+        <div id="horEntries"></div>
+
+        <div class="export-row">
+            <button type="button" class="export-btn secondary" onclick="horAdd()">+ Add event</button>
+            <button type="button" class="export-btn secondary" onclick="horLoadPreset()">Add Liturgy of the Hours</button>
+            <button type="button" class="export-btn secondary" onclick="horClear()">Clear all</button>
+        </div>
+
+        <div class="hor-box">
+            <span class="export-title">Resulting times</span>
+            <div class="hor-scroll" id="horPreview"></div>
+        </div>
+
+        <div class="export-row">
+            <button class="export-btn" id="horExportBtn" onclick="exportHorariumICS()">Download .ics</button>
+            <span class="export-status" id="horEstimate"></span>
+        </div>
+        <div class="export-status" id="horStatus"></div>
     </div>
 
     <!-- Info Drawer -->
@@ -1551,58 +1599,34 @@
         `;
     }
 
-    // ================= CALENDAR (.ics) EXPORT =================
-    // Generates every time listed in the "Today's Details" panel for a span of
-    // years at the selected location. All DTSTART values are written in UTC so
-    // every calendar app places them at the correct instant.
-    const ICS_EVENT_DEFS = [
-        { key: 'dawn',       label: 'Dawn' },
-        { key: 'sunrise',    label: 'Sunrise' },
-        { key: 'third',      label: 'Third Hour' },
-        { key: 'sixth',      label: 'Sixth Hour (Solar Midday)' },
-        { key: 'ninth',      label: 'Ninth Hour' },
-        { key: 'sunset',     label: 'Sunset' },
-        { key: 'dusk',       label: 'Dusk' },
-        { key: 'thirdNight', label: 'Third Hour of Night' },
-        { key: 'midnight',   label: 'Midnight' }
+    // ================= HORARIUM GENERATOR =================
+    // A custom daily schedule whose entries are either fixed clock times or anchored to the
+    // variable (unequal-hour) times of the selected location. Solar-anchored entries are
+    // normalized per season (average of the daily times over each period) and exported as a
+    // handful of recurring events instead of thousands of individual ones.
+    const HOR_DAY = 86400000;
+    const HOR_STORE = 'uh_horarium_v1';
+    const HOR_DOW = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+    const HOR_CHIP = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+    const HOR_MAX_EVENTS_PER_FILE = 900;   // Google Calendar's importer times out above ~1000
+    // Liturgy of the Hours (Prime suppressed)
+    const HOR_PRESET = [
+        { title: 'Matins',   anchor: 'night6', dur: 30 },
+        { title: 'Lauds',    anchor: 'dawn',   dur: 30 },
+        { title: 'Terce',    anchor: 'day3',   dur: 15 },
+        { title: 'Sext',     anchor: 'day6',   dur: 15 },
+        { title: 'None',     anchor: 'day9',   dur: 15 },
+        { title: 'Vespers',  anchor: 'night0', dur: 30 },
+        { title: 'Compline', anchor: 'dusk',   dur: 20 }
     ];
-    const ICS_DAY_MS = 86400000;
-    let icsUIReady = false;
-    let icsBusy = false;
 
-    function initIcsExportUI() {
-        if (icsUIReady) return;
-        const box = document.getElementById('icsEventChecks');
-        if (!box) return;
-        box.innerHTML = ICS_EVENT_DEFS.map(d =>
-            `<label class="export-check"><input type="checkbox" id="icsEv_${d.key}" checked onchange="updateIcsEstimate()"> ${d.label}</label>`
-        ).join('');
-        const startInput = document.getElementById('icsStart');
-        if (startInput && !startInput.value) {
-            const p = icsLocalDateParts(Date.now(), icsResolveTz());
-            startInput.value = `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`;
-        }
-        icsUIReady = true;
-    }
+    let horEntries = [];
+    let horReady = false, horBusy = false, horToken = 0, horTimer = null;
+    const horSunCache = new Map();
+    const horOffCache = new Map();
+    const horYield = () => new Promise(r => setTimeout(r, 0));
 
-    function updateIcsEstimate() {
-        const el = document.getElementById('icsEstimate');
-        if (!el) return;
-        const years = parseInt(document.getElementById('icsYears').value, 10) || 1;
-        let perDay = ICS_EVENT_DEFS.filter(d => document.getElementById('icsEv_' + d.key)?.checked).length;
-        if (document.getElementById('icsLatinDate').checked) perDay += 1;
-        const total = Math.round(perDay * 365.25 * years);
-        el.innerText = `\u2248 ${total.toLocaleString()} events` + (total > 20000 ? ' (large file; some calendars import slowly)' : '');
-    }
-
-    function refreshIcsLocationLabel() {
-        const el = document.getElementById('icsLocLabel');
-        if (!el || currentLat === null) return;
-        const city = localStorage.getItem('unequalClockCity') || document.getElementById('cityInput').value || 'Current location';
-        el.innerText = `${city} (${currentLat.toFixed(2)}, ${currentLon.toFixed(2)}) \u00b7 ${icsResolveTz()}`;
-    }
-
-    // Timezone of the selected coordinates (tz.js lookup), falling back to the browser zone
+    // ---------- timezone + iCalendar helpers ----------
     function icsResolveTz() {
         try {
             const z = tzlookup(currentLat, currentLon);
@@ -1611,7 +1635,6 @@
         return Intl.DateTimeFormat().resolvedOptions().timeZone;
     }
 
-    // --- timezone helpers (Intl only, no extra dependency) ---
     function icsLocalDateParts(ms, tz) {
         let parts;
         try {
@@ -1642,7 +1665,6 @@
         return guess - icsTzOffsetMs(t, tz);
     }
 
-    // --- iCalendar text helpers ---
     function icsEscape(s) {
         return String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
     }
@@ -1663,222 +1685,486 @@
         return new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
     }
 
-    function icsFmtDuration(ms) {
-        const mins = Math.round(ms / 60000);
-        return mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m`;
-    }
-
-    const icsYield = () => new Promise(r => setTimeout(r, 0));
-
-    // Collect every sunrise (dir=+1) or sunset (dir=-1) in [fromMs, toMs]
-    async function icsCollectSunEvents(dir, observer, fromMs, toMs, onTick) {
-        const out = [];
-        let t = fromMs, n = 0;
-        while (t < toMs) {
-            const r = Astronomy.SearchRiseSet(Astronomy.Body.Sun, observer, dir, new Astronomy.AstroTime(new Date(t)), 2);
-            if (!r) { t += 2 * ICS_DAY_MS; continue; }   // polar day / night: no event in window
-            out.push(Math.round(r.date.getTime() / 60000) * 60000);
-            t = r.date.getTime() + 6 * 3600000;
-            if (++n % 150 === 0) { onTick(t); await icsYield(); }
+    // ---------- anchors ----------
+    function horAnchorLabel(k) {
+        if (k === 'fixed') return 'Fixed clock time';
+        if (k === 'dawn') return 'Dawn';
+        if (k === 'dusk') return 'Dusk';
+        if (k.startsWith('day')) {
+            const n = +k.slice(3);
+            return { 0: 'Sunrise', 3: 'Third Hour', 6: 'Sixth Hour (Solar Midday)', 9: 'Ninth Hour' }[n] || `Day hour ${n} mark`;
         }
-        return out;
+        const n = +k.slice(5);
+        return { 0: 'Sunset', 3: 'Third Hour of Night', 6: 'Midnight' }[n] || `Night hour ${n} mark`;
     }
 
-    async function exportCalendarICS() {
-        if (icsBusy) return;
-        if (currentLat === null || currentLon === null) return;
-        initIcsExportUI();
+    function horAnchorOptionsHTML(sel) {
+        const o = k => `<option value="${k}"${k === sel ? ' selected' : ''}>${horAnchorLabel(k)}</option>`;
+        const days = Array.from({ length: 12 }, (_, n) => o('day' + n)).join('');
+        const nights = ['night0', 'dusk'].map(o).join('') + Array.from({ length: 11 }, (_, n) => o('night' + (n + 1))).join('');
+        return o('fixed') + `<optgroup label="Day (hours counted from sunrise)">${o('dawn')}${days}</optgroup>` +
+               `<optgroup label="Night (hours counted from sunset)">${nights}</optgroup>`;
+    }
 
-        const status = document.getElementById('icsStatus');
-        const btn = document.getElementById('icsExportBtn');
-        const tz = icsResolveTz();
-        const years = parseInt(document.getElementById('icsYears').value, 10) || 1;
-        const wantLatin = document.getElementById('icsLatinDate').checked;
-        const wantAlarm = document.getElementById('icsAlarm').checked;
-        const selected = new Set(ICS_EVENT_DEFS.filter(d => document.getElementById('icsEv_' + d.key).checked).map(d => d.key));
+    const horAttr = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    const horNewId = () => Math.random().toString(36).slice(2, 8);
+    const horClockMin = e => {
+        const m = /^(\d{1,2}):(\d{2})$/.exec(e.clock || '');
+        return m ? (+m[1]) * 60 + (+m[2]) : 360;
+    };
 
-        if (selected.size === 0 && !wantLatin) { status.innerText = 'Select at least one item to export.'; return; }
+    function horNewEntry(p) {
+        return Object.assign({ id: horNewId(), title: '', anchor: 'day0', clock: '06:00', off: 0, unit: 'min', dur: 30, days: [0, 1, 2, 3, 4, 5, 6] }, p || {});
+    }
 
-        const startVal = document.getElementById('icsStart').value;
-        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(startVal);
-        if (!m) { status.innerText = 'Select a valid start date.'; return; }
-        const sy = +m[1], sm = +m[2] - 1, sd = +m[3];
-        const startMs = icsLocalMidnightUtc(sy, sm, sd, tz);
-        const endMs = icsLocalMidnightUtc(sy + years, sm, sd, tz);
+    function horOffsetText(e) {
+        if (e.anchor === 'fixed' || !e.off) return '';
+        return ` ${e.off > 0 ? '+' : '\u2212'} ${Math.abs(e.off)} ${e.unit === 'hr' ? 'unequal hr' : 'min'}`;
+    }
 
-        icsBusy = true;
-        btn.disabled = true;
-        const city = localStorage.getItem('unequalClockCity') || document.getElementById('cityInput').value || 'Current location';
-        const locLabel = `${city} (${currentLat.toFixed(4)}, ${currentLon.toFixed(4)})`;
-
+    // ---------- persistence ----------
+    function horSave() {
         try {
-            const observer = new Astronomy.Observer(currentLat, currentLon, 0);
-            const span = endMs - startMs;
-            const progress = (phase, t) => {
-                const pct = Math.max(0, Math.min(100, Math.round(((t - startMs) / span) * 100)));
-                status.innerText = `${phase} ${pct}%`;
-            };
+            localStorage.setItem(HOR_STORE, JSON.stringify({
+                entries: horEntries,
+                grouping: document.getElementById('horGrouping').value,
+                years: document.getElementById('horYears').value,
+                step: document.getElementById('horStep').value,
+                alarm: document.getElementById('horAlarm').checked
+            }));
+        } catch (e) {}
+    }
 
-            // 1. Sunrise / sunset chains (padded by 3 days either side for night pairing)
-            const from = startMs - 3 * ICS_DAY_MS, to = endMs + 3 * ICS_DAY_MS;
-            const rises = await icsCollectSunEvents(+1, observer, from, to, t => progress('Computing sunrises', t));
-            const sets  = await icsCollectSunEvents(-1, observer, from, to, t => progress('Computing sunsets', t));
+    function initHorarium() {
+        if (horReady) return;
+        let saved = null;
+        try { saved = JSON.parse(localStorage.getItem(HOR_STORE) || 'null'); } catch (e) {}
+        if (saved && Array.isArray(saved.entries)) {
+            horEntries = saved.entries.map(horNewEntry);
+            if (saved.grouping) document.getElementById('horGrouping').value = saved.grouping;
+            if (saved.years) document.getElementById('horYears').value = saved.years;
+            if (saved.step) document.getElementById('horStep').value = saved.step;
+            document.getElementById('horAlarm').checked = !!saved.alarm;
+        } else {
+            horEntries = HOR_PRESET.map(horNewEntry);
+        }
+        const p = icsLocalDateParts(Date.now(), icsResolveTz());
+        document.getElementById('horStart').value = `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`;
+        horReady = true;
+        horRender();
+    }
 
-            // 2. Derive all panel times per solar day
+    // ---------- entry editor ----------
+    function horEntryHTML(e, i) {
+        const fixed = e.anchor === 'fixed';
+        const when = fixed
+            ? `<label class="export-field">Time<input type="time" class="date-input" value="${horAttr(e.clock)}" onchange="horSet(${i},'clock',this.value)"></label>`
+            : `<label class="export-field">Offset<input type="number" step="any" class="date-input hor-num" value="${e.off}" oninput="horSet(${i},'off',parseFloat(this.value)||0)"></label>
+               <label class="export-field">Unit<select class="date-input" onchange="horSet(${i},'unit',this.value)">
+                   <option value="min"${e.unit === 'min' ? ' selected' : ''}>minutes</option>
+                   <option value="hr"${e.unit === 'hr' ? ' selected' : ''}>unequal hours</option></select></label>`;
+        const chips = HOR_CHIP.map((c, d) => `<button type="button" class="hor-chip${e.days.includes(d) ? ' on' : ''}" onclick="horToggleDay(${i},${d})">${c}</button>`).join('');
+        return `<div class="hor-card">
+            <div class="export-row">
+                <input type="text" class="hor-title" value="${horAttr(e.title)}" placeholder="Event name" oninput="horSet(${i},'title',this.value)">
+                <button type="button" class="hor-x" title="Remove" onclick="horDel(${i})">\u00d7</button>
+            </div>
+            <div class="export-row">
+                <label class="export-field">When<select class="date-input" onchange="horSet(${i},'anchor',this.value,true)">${horAnchorOptionsHTML(e.anchor)}</select></label>
+                ${when}
+                <label class="export-field">Length (min)<input type="number" min="1" class="date-input hor-num" value="${e.dur}" oninput="horSet(${i},'dur',Math.max(1,parseInt(this.value)||1))"></label>
+            </div>
+            <div class="hor-days">${chips}</div>
+        </div>`;
+    }
+
+    function horRender() {
+        document.getElementById('horEntries').innerHTML = horEntries.length
+            ? horEntries.map(horEntryHTML).join('')
+            : '<p class="export-note">No events. Add one, or load the Liturgy of the Hours.</p>';
+        horChanged();
+    }
+
+    function horSet(i, k, v, rerender) {
+        horEntries[i][k] = v;
+        if (rerender) horRender(); else horChanged();
+    }
+    function horToggleDay(i, d) {
+        const a = horEntries[i].days, at = a.indexOf(d);
+        if (at >= 0) a.splice(at, 1); else a.push(d);
+        a.sort();
+        horRender();
+    }
+    function horAdd() { horEntries.push(horNewEntry({ title: 'New event' })); horRender(); }
+    function horDel(i) { horEntries.splice(i, 1); horRender(); }
+    function horLoadPreset() { HOR_PRESET.forEach(p => horEntries.push(horNewEntry(p))); horRender(); }
+    function horClear() { horEntries = []; horRender(); }
+
+    function horChanged() {
+        if (!horReady) return;
+        horSave();
+        clearTimeout(horTimer);
+        horTimer = setTimeout(() => { horUpdateEstimate(); horUpdatePreview(); }, 300);
+    }
+
+    function refreshHorariumLocationLabel() {
+        const el = document.getElementById('horLocLabel');
+        if (!el || currentLat === null) return;
+        const city = localStorage.getItem('unequalClockCity') || document.getElementById('cityInput').value || 'Current location';
+        el.innerText = `${city} (${currentLat.toFixed(2)}, ${currentLon.toFixed(2)}) \u00b7 ${icsResolveTz()}`;
+    }
+
+    // ---------- configuration ----------
+    function horConfig() {
+        if (currentLat === null || currentLon === null || typeof Astronomy === 'undefined') return null;
+        const tz = icsResolveTz();
+        const cfg = {
+            lat: currentLat, lon: currentLon, tz,
+            observer: new Astronomy.Observer(currentLat, currentLon, 0),
+            grouping: document.getElementById('horGrouping').value,
+            years: parseInt(document.getElementById('horYears').value, 10) || 1,
+            step: parseInt(document.getElementById('horStep').value, 10) || 5,
+            alarm: document.getElementById('horAlarm').checked
+        };
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(document.getElementById('horStart').value);
+        if (!m) return null;
+        cfg.startDay = Date.UTC(+m[1], +m[2] - 1, +m[3]) / HOR_DAY;
+        cfg.endDay = Date.UTC(+m[1] + cfg.years, +m[2] - 1, +m[3]) / HOR_DAY;   // exclusive
+        cfg.cacheKey = `${tz}|${currentLat.toFixed(4)}|${currentLon.toFixed(4)}`;
+        const a = horEntries.map(e => e.anchor);
+        cfg.needDawn = a.includes('dawn');
+        cfg.needDusk = a.includes('dusk');
+        cfg.needNight = horEntries.some(e => e.anchor.startsWith('night') || (e.anchor === 'dusk' && e.unit === 'hr'));
+        if (horSunCache.size > 30000) horSunCache.clear();
+        return cfg;
+    }
+
+    // ---------- per-day solar data ----------
+    function horSun(day, cfg) {
+        const key = cfg.cacheKey + '|' + day;
+        let s = horSunCache.get(key);
+        const A = Astronomy;
+        const at = ms => new A.AstroTime(new Date(ms));
+        if (!s) {
+            const dt = new Date(day * HOR_DAY);
+            s = { mid: icsLocalMidnightUtc(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate(), cfg.tz) };
+            const r = A.SearchRiseSet(A.Body.Sun, cfg.observer, +1, at(s.mid), 1);
+            s.sr = r ? r.date.getTime() : null;
+            const q = A.SearchRiseSet(A.Body.Sun, cfg.observer, -1, at(s.sr !== null ? s.sr : s.mid), 1);
+            s.ss = q ? q.date.getTime() : null;
+            horSunCache.set(key, s);
+        }
+        if (cfg.needNight && s.nsr === undefined) {
+            const n = s.ss !== null ? A.SearchRiseSet(A.Body.Sun, cfg.observer, +1, at(s.ss), 1.5) : null;
+            s.nsr = n ? n.date.getTime() : null;
+        }
+        if (cfg.needDawn && s.dawn === undefined) {
+            const d = s.sr !== null ? A.SearchAltitude(A.Body.Sun, cfg.observer, +1, at(s.sr - 12 * 3600000), 0.5, -6) : null;
+            s.dawn = d && d.date.getTime() <= s.sr ? d.date.getTime() : null;
+        }
+        if (cfg.needDusk && s.dusk === undefined) {
+            const d = s.ss !== null ? A.SearchAltitude(A.Body.Sun, cfg.observer, -1, at(s.ss), 0.5, -6) : null;
+            s.dusk = d ? d.date.getTime() : null;
+        }
+        return s;
+    }
+
+    function horAnchorMs(e, s) {
+        const k = e.anchor;
+        let base = null, hr = null;
+        if (k === 'dawn') { base = s.dawn; if (s.sr != null && s.ss != null) hr = (s.ss - s.sr) / 12; }
+        else if (k === 'dusk') { base = s.dusk; if (s.ss != null && s.nsr != null) hr = (s.nsr - s.ss) / 12; }
+        else if (k.startsWith('day')) {
+            if (s.sr != null && s.ss != null) { hr = (s.ss - s.sr) / 12; base = s.sr + (+k.slice(3)) * hr; }
+        } else if (k.startsWith('night')) {
+            if (s.ss != null && s.nsr != null) { hr = (s.nsr - s.ss) / 12; base = s.ss + (+k.slice(5)) * hr; }
+        }
+        if (base == null) return null;
+        if (e.unit === 'hr') return hr == null ? null : base + e.off * hr;
+        return base + e.off * 60000;
+    }
+
+    // ---------- timezone offsets / segments ----------
+    function horOffMin(day, cfg) {
+        const k = cfg.cacheKey + 'o' + day;
+        let v = horOffCache.get(k);
+        if (v === undefined) {
+            v = Math.round(icsTzOffsetMs(day * HOR_DAY + 12 * 3600000, cfg.tz) / 60000);
+            horOffCache.set(k, v);
+        }
+        return v;
+    }
+    function horAbbr(day, cfg) {
+        try {
+            return new Intl.DateTimeFormat('en-US', { timeZone: cfg.tz, timeZoneName: 'short' })
+                .formatToParts(new Date(day * HOR_DAY + 12 * 3600000)).find(x => x.type === 'timeZoneName').value;
+        } catch (e) { return ''; }
+    }
+    const horDayOf = (ms, tz) => { const p = icsLocalDateParts(ms, tz); return Date.UTC(p.y, p.m - 1, p.d) / HOR_DAY; };
+    const horFmtDay = (day, withYear) => new Date(day * HOR_DAY).toLocaleDateString('en-US',
+        withYear ? { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' } : { timeZone: 'UTC', month: 'short', day: 'numeric' });
+
+    // Periods within [startDay, endDay). Solar entries are split by the chosen grouping AND by UTC-offset
+    // changes (DST); fixed entries only by offset changes. Season boundaries within 28 days of a DST
+    // change are snapped to it, so no tiny leftover segments appear.
+    function horSegments(startDay, endDay, cfg, solar) {
+        const O = [];
+        for (let d = startDay - 430; d < endDay + 430; d++) if (horOffMin(d, cfg) !== horOffMin(d - 1, cfg)) O.push(d);
+
+        const lab = [];
+        if (solar) {
+            const g = cfg.grouping;
+            if (g === '4' || g === '8') {
+                const names = cfg.lat >= 0 ? { mar: 'Spring', jun: 'Summer', sep: 'Autumn', dec: 'Winter' }
+                                           : { mar: 'Autumn', jun: 'Winter', sep: 'Spring', dec: 'Summer' };
+                const pts = [];
+                const y0 = new Date(startDay * HOR_DAY).getUTCFullYear() - 1, y1 = new Date(endDay * HOR_DAY).getUTCFullYear() + 1;
+                for (let y = y0; y <= y1; y++) {
+                    const S = Astronomy.Seasons(y);
+                    pts.push({ ms: S.mar_equinox.date.getTime(), n: names.mar }, { ms: S.jun_solstice.date.getTime(), n: names.jun },
+                             { ms: S.sep_equinox.date.getTime(), n: names.sep }, { ms: S.dec_solstice.date.getTime(), n: names.dec });
+                }
+                pts.sort((a, b) => a.ms - b.ms);
+                pts.forEach((p, i) => {
+                    let day = horDayOf(p.ms, cfg.tz), near = null, best = 29;
+                    for (const o of O) { const dd = Math.abs(o - day); if (dd < best) { best = dd; near = o; } }
+                    if (near !== null) day = near;
+                    if (g === '8') {
+                        lab.push({ day, label: 'Early ' + p.n });
+                        if (i + 1 < pts.length) lab.push({ day: horDayOf((p.ms + pts[i + 1].ms) / 2, cfg.tz), label: 'Late ' + p.n });
+                    } else lab.push({ day, label: p.n });
+                });
+            } else if (g === '12') {
+                const s0 = new Date(startDay * HOR_DAY), e0 = new Date(endDay * HOR_DAY);
+                for (let y = s0.getUTCFullYear(), m = s0.getUTCMonth() - 1; Date.UTC(y, m, 1) / HOR_DAY < endDay + 31; m++) {
+                    const dd = Date.UTC(y, m, 1);
+                    lab.push({ day: dd / HOR_DAY, label: new Date(dd).toLocaleString('en-US', { timeZone: 'UTC', month: 'long' }) });
+                }
+            } else {
+                lab.push({ day: startDay - 1000, label: 'Year-round' });
+            }
+        }
+
+        const all = new Map();
+        for (const o of O) all.set(o, null);
+        for (const l of lab) all.set(l.day, l.label);
+        const days = [...all.keys()].sort((a, b) => a - b);
+        const labeled = days.filter(d => all.get(d) !== null);
+        const starts = [startDay, ...days.filter(d => d > startDay && d < endDay)];
+        const segs = starts.map((s, i) => {
+            const e = (i + 1 < starts.length ? starts[i + 1] : endDay) - 1;
+            let label = '';
+            for (const d of labeled) { if (d <= s) label = all.get(d); else break; }
+            return { start: s, end: e, label, off: horOffMin(s, cfg), abbr: horAbbr(s, cfg) };
+        });
+        // Fold slivers (< 10 days, e.g. a start date one day before a solstice) into a neighbour
+        // that shares the same UTC offset.
+        if (solar) {
+            for (let i = 0; i < segs.length && segs.length > 1; ) {
+                const sg = segs[i], len = sg.end - sg.start + 1;
+                const next = segs[i + 1], prev = segs[i - 1];
+                if (len < 10 && next && next.off === sg.off) { next.start = sg.start; segs.splice(i, 1); }
+                else if (len < 10 && prev && prev.off === sg.off) { prev.end = sg.end; segs.splice(i, 1); }
+                else i++;
+            }
+        }
+        return segs;
+    }
+
+    // Mean time-of-day (minutes after local midnight of the occurrence's own date) per entry over a segment
+    async function horMeans(entries, seg, cfg, tick) {
+        const vals = entries.map(() => []);
+        const solarAny = entries.some(e => e.anchor !== 'fixed');
+        entries.forEach((e, i) => { if (e.anchor === 'fixed') vals[i] = [horClockMin(e)]; });
+        if (solarAny) {
+            let c = 0;
+            for (let d = seg.start; d <= seg.end; d++) {
+                const s = horSun(d, cfg);
+                entries.forEach((e, i) => {
+                    if (e.anchor === 'fixed') return;
+                    const ms = horAnchorMs(e, s);
+                    if (ms == null) return;
+                    vals[i].push((ms - s.mid) / 60000);
+                });
+                if (tick && ++c % 25 === 0) await horYield();
+            }
+        }
+        // { t: mean minutes after local midnight, dev: worst deviation of any day from that mean }
+        return vals.map(v => {
+            if (!v.length) return null;
+            const t = v.reduce((a, b) => a + b, 0) / v.length;
+            return { t, dev: Math.max(...v.map(x => Math.abs(x - t))) };
+        });
+    }
+
+    function horFmtT(t, step) {
+        let r = Math.round(t / step) * step, shift = 0;
+        while (r < 0) { r += 1440; shift--; }
+        while (r >= 1440) { r -= 1440; shift++; }
+        const s = new Date(Date.UTC(2000, 0, 1, Math.floor(r / 60), r % 60)).toLocaleTimeString(undefined, { timeZone: 'UTC', hour: 'numeric', minute: '2-digit' });
+        return shift ? `${s} (${shift > 0 ? '+' : '\u2212'}1d)` : s;
+    }
+
+    // ---------- preview ----------
+    async function horUpdatePreview() {
+        const box = document.getElementById('horPreview');
+        if (!box) return;
+        const cfg = horConfig();
+        if (!cfg) { box.innerHTML = '<p class="export-note">Waiting for a location and a valid start date.</p>'; return; }
+        if (!horEntries.length) { box.innerHTML = ''; return; }
+        const token = ++horToken;
+        box.innerHTML = '<p class="export-note">Computing\u2026</p>';
+        await horYield();
+
+        const solarIdx = horEntries.map((e, i) => e.anchor !== 'fixed' ? i : -1).filter(i => i >= 0);
+        const pend = Math.min(cfg.endDay, cfg.startDay + 366);
+        const segs = horSegments(cfg.startDay, pend, cfg, true);
+        const today = horDayOf(Date.now(), cfg.tz);
+        const cols = [{ head: 'Today', sub: 'exact', seg: { start: today, end: today } }].concat(
+            segs.map(s => ({ head: s.label || s.abbr, sub: `${horFmtDay(s.start)} \u2013 ${horFmtDay(s.end)}`, seg: s })));
+        const colMeans = [];
+        for (const c of cols) {
+            const m = await horMeans(horEntries, c.seg, cfg, true);
+            if (token !== horToken) return;
+            colMeans.push(m);
+        }
+        let h = '<table class="hor-table"><thead><tr><th></th>' +
+            cols.map(c => `<th>${horAttr(c.head)}<small>${horAttr(c.sub)}</small></th>`).join('') + '</tr></thead><tbody>';
+        horEntries.forEach((e, i) => {
+            h += `<tr><td class="hor-name">${horAttr(e.title || '(untitled)')}<small>${horAttr(horAnchorLabel(e.anchor) + horOffsetText(e))}</small></td>` +
+                colMeans.map((m, ci) => {
+                    if (m[i] == null) return '<td>\u2014</td>';
+                    const drift = ci > 0 && horEntries[i].anchor !== 'fixed' && m[i].dev >= 1 ? `<small>\u00b1${Math.round(m[i].dev)} min</small>` : '';
+                    return `<td>${horFmtT(m[i].t, ci === 0 ? 1 : cfg.step)}${drift}</td>`;
+                }).join('') + '</tr>';
+        });
+        h += '</tbody></table>';
+        h += '<p class="export-note">\u00b1 is the largest difference between the averaged time and the true time on any day of that period. More groupings (8 sub-seasons or 12 months) shrink it.</p>';
+        if (cfg.endDay > pend) h += '<p class="export-note">Preview shows the first 12 months; the export repeats the same method for every year in the span.</p>';
+        box.innerHTML = h;
+    }
+
+    function horUpdateEstimate() {
+        const el = document.getElementById('horEstimate');
+        const cfg = horConfig();
+        if (!el) return;
+        if (!cfg) { el.innerText = ''; return; }
+        const nS = horEntries.filter(e => e.anchor !== 'fixed').length, nF = horEntries.length - nS;
+        const total = nS * horSegments(cfg.startDay, cfg.endDay, cfg, true).length + nF * horSegments(cfg.startDay, cfg.endDay, cfg, false).length;
+        const files = Math.max(1, Math.ceil(total / HOR_MAX_EVENTS_PER_FILE));
+        el.innerText = `\u2248 ${total.toLocaleString()} recurring events` + (files > 1 ? ` (${files} files)` : '');
+    }
+
+    // ---------- export ----------
+    async function exportHorariumICS() {
+        if (horBusy) return;
+        const cfg = horConfig();
+        const status = document.getElementById('horStatus');
+        const btn = document.getElementById('horExportBtn');
+        if (!cfg) { status.innerText = 'Location or start date not ready.'; return; }
+        const active = horEntries.filter(e => e.days.length > 0);
+        if (!active.length) { status.innerText = 'Add at least one event with at least one weekday selected.'; return; }
+
+        horBusy = true; btn.disabled = true;
+        try {
+            const city = localStorage.getItem('unequalClockCity') || document.getElementById('cityInput').value || 'Current location';
+            const solarEntries = active.filter(e => e.anchor !== 'fixed');
+            const fixedEntries = active.filter(e => e.anchor === 'fixed');
             const events = [];
-            const push = (key, label, ms, extra) => {
-                if (!selected.has(key)) return;
-                if (ms < startMs || ms >= endMs) return;
-                events.push({ key, label, ms: Math.round(ms / 60000) * 60000, extra });
+            const tag = `${cfg.lat.toFixed(3)}_${cfg.lon.toFixed(3)}`;
+            const stampNow = icsStamp(Date.now());
+            let skipped = 0;
+
+            const addEvent = (e, seg, t, desc) => {
+                const off = seg.off * 60000;
+                const dowOf = d => new Date(d * HOR_DAY).getUTCDay();
+                let d0 = null, d1 = null;
+                for (let d = seg.start; d <= seg.end && d < seg.start + 7; d++) if (e.days.includes(dowOf(d))) { d0 = d; break; }
+                for (let d = seg.end; d >= seg.start && d > seg.end - 7; d--) if (e.days.includes(dowOf(d))) { d1 = d; break; }
+                if (d0 === null) return;
+                const inst = d => d * HOR_DAY - off + t * 60000;
+                const lines = ['BEGIN:VEVENT', `UID:hor-${e.id}-${seg.start}-${tag}@sett`, `DTSTAMP:${stampNow}`, `DTSTART:${icsStamp(inst(d0))}`,
+                    `DURATION:PT${e.dur}M`];
+                if (d1 !== d0) {
+                    const shift = Math.floor((t * 60000 - off) / HOR_DAY);
+                    const until = icsStamp(inst(d1));
+                    if (e.days.length === 7) lines.push(`RRULE:FREQ=DAILY;UNTIL=${until}`);
+                    else lines.push(`RRULE:FREQ=WEEKLY;BYDAY=${e.days.map(w => HOR_DOW[(((w + shift) % 7) + 7) % 7]).join(',')};UNTIL=${until}`);
+                }
+                lines.push('SUMMARY:' + icsEscape(e.title || 'Horarium'), 'DESCRIPTION:' + icsEscape(desc), 'TRANSP:TRANSPARENT');
+                if (cfg.alarm) lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsEscape(e.title || 'Horarium'), 'TRIGGER:PT0S', 'END:VALARM');
+                lines.push('END:VEVENT');
+                events.push({ ms: inst(d0), text: lines.map(icsFold).join('\r\n') + '\r\n' });
             };
 
-            let sIdx = 0, prevSet = null, processed = 0;
-            for (let i = 0; i < rises.length; i++) {
-                const sr = rises[i];
-                while (sIdx < sets.length && sets[sIdx] <= sr) { prevSet = sets[sIdx]; sIdx++; }
-                if (sIdx >= sets.length) break;
-                const ss = sets[sIdx];
-                const nextSr = rises[i + 1];
-                if (nextSr !== undefined && ss >= nextSr) continue;   // malformed pairing (polar edge)
-
-                const dayHr = (ss - sr) / 12;
-                const dayNote = `Unequal day hour: ${icsFmtDuration(dayHr)}`;
-
-                // Dawn: first civil-twilight (-6 deg) rise after previous sunset, before sunrise
-                if (selected.has('dawn')) {
-                    const from = prevSet !== null ? prevSet : sr - ICS_DAY_MS;
-                    const dw = Astronomy.SearchAltitude(Astronomy.Body.Sun, observer, +1, new Astronomy.AstroTime(new Date(from)), 1, -6);
-                    if (dw && dw.date.getTime() < sr) push('dawn', 'Dawn', dw.date.getTime(), 'Civil dawn (Sun 6\u00b0 below horizon)');
-                }
-                push('sunrise', 'Sunrise', sr, dayNote);
-                push('third', 'Third Hour', sr + dayHr * 3, dayNote);
-                push('sixth', 'Sixth Hour (Solar Midday)', sr + dayHr * 6, dayNote);
-                push('ninth', 'Ninth Hour', sr + dayHr * 9, dayNote);
-                push('sunset', 'Sunset', ss, dayNote);
-
-                if (nextSr !== undefined) {
-                    const nightHr = (nextSr - ss) / 12;
-                    const nightNote = `Unequal night hour: ${icsFmtDuration(nightHr)}`;
-                    if (selected.has('dusk')) {
-                        const dk = Astronomy.SearchAltitude(Astronomy.Body.Sun, observer, -1, new Astronomy.AstroTime(new Date(ss)), 1, -6);
-                        if (dk && dk.date.getTime() < nextSr) push('dusk', 'Dusk', dk.date.getTime(), 'Civil dusk (Sun 6\u00b0 below horizon)');
-                    }
-                    push('thirdNight', 'Third Hour of Night', ss + nightHr * 3, nightNote);
-                    push('midnight', 'Midnight', ss + (nextSr - ss) / 2, nightNote);
-                }
-
-                if (++processed % 120 === 0) { progress('Building events', sr); await icsYield(); }
+            const segRange = s => `${horFmtDay(s.start, true)} \u2013 ${horFmtDay(s.end, true)} (${s.abbr})`;
+            const segsS = solarEntries.length ? horSegments(cfg.startDay, cfg.endDay, cfg, true) : [];
+            for (let i = 0; i < segsS.length; i++) {
+                status.innerText = `Averaging daily times\u2026 ${Math.round(100 * i / segsS.length)}%`;
+                const means = await horMeans(solarEntries, segsS[i], cfg, true);
+                solarEntries.forEach((e, k) => {
+                    if (means[k] == null) { skipped++; return; }
+                    const t = Math.round(means[k].t / cfg.step) * cfg.step;
+                    addEvent(e, segsS[i], t, `${horAnchorLabel(e.anchor)}${horOffsetText(e)}\n${segsS[i].label ? segsS[i].label + ': ' : ''}${segRange(segsS[i])}\nAverage of the daily times over this period, rounded to ${cfg.step} min.`);
+                });
+            }
+            const segsF = fixedEntries.length ? horSegments(cfg.startDay, cfg.endDay, cfg, false) : [];
+            for (const seg of segsF) {
+                fixedEntries.forEach(e => addEvent(e, seg, horClockMin(e), `Fixed clock time\n${segRange(seg)}`));
             }
             events.sort((a, b) => a.ms - b.ms);
 
-            // 3. Assemble iCalendar event blocks (compact: no per-event LOCATION, short DESCRIPTION)
-            status.innerText = 'Writing file...';
-            await icsYield();
-
-            const nowStamp = icsStamp(Date.now());
-            const latTag = currentLat.toFixed(3), lonTag = currentLon.toFixed(3);
-            const usedUids = new Set();
-            const uid = (key, dateKey) => {
-                let u = `${key}-${dateKey}-${latTag}_${lonTag}@sett`;
-                let n = 1;
-                while (usedUids.has(u)) u = `${key}-${dateKey}-${latTag}_${lonTag}-${n++}@sett`;
-                usedUids.add(u);
-                return u;
-            };
-            const blocks = [];
-            const mk = (fn) => { const ls = []; fn(s => ls.push(icsFold(s))); blocks.push(ls.join('\r\n') + '\r\n'); };
-
-            for (const ev of events) {
-                const p = icsLocalDateParts(ev.ms, tz);
-                const dateKey = `${p.y}${String(p.m).padStart(2, '0')}${String(p.d).padStart(2, '0')}`;
-                mk(L => {
-                    L('BEGIN:VEVENT');
-                    L('UID:' + uid(ev.key, dateKey));
-                    L('DTSTAMP:' + nowStamp);
-                    L('DTSTART:' + icsStamp(ev.ms));
-                    L('DURATION:PT15M');
-                    L('SUMMARY:' + icsEscape(ev.label));
-                    L('TRANSP:TRANSPARENT');
-                    if (wantAlarm) { L('BEGIN:VALARM'); L('ACTION:DISPLAY'); L('DESCRIPTION:' + icsEscape(ev.label)); L('TRIGGER:PT0S'); L('END:VALARM'); }
-                    L('END:VEVENT');
-                });
-            }
-
-            // Roman / ecclesiastical lunar date as all-day events (top of the panel)
-            if (wantLatin) {
-                const ymd = (y, mo, d) => `${y}${String(mo).padStart(2, '0')}${String(d).padStart(2, '0')}`;
-                let cur = Date.UTC(sy, sm, sd);
-                const last = Date.UTC(sy + years, sm, sd);
-                let k = 0;
-                while (cur < last) {
-                    const dt = new Date(cur);
-                    const y = dt.getUTCFullYear(), mo = dt.getUTCMonth() + 1, d = dt.getUTCDate();
-                    const next = new Date(cur + ICS_DAY_MS);
-                    let phrase = LiturgicalLogic.getFullLatinPhrasing(y, mo, d);
-                    phrase = phrase.charAt(0).toUpperCase() + phrase.slice(1);
-                    mk(L => {
-                        L('BEGIN:VEVENT');
-                        L('UID:' + uid('latin', ymd(y, mo, d)));
-                        L('DTSTAMP:' + nowStamp);
-                        L('DTSTART;VALUE=DATE:' + ymd(y, mo, d));
-                        L('DTEND;VALUE=DATE:' + ymd(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate()));
-                        L('SUMMARY:' + icsEscape(phrase));
-                        L('TRANSP:TRANSPARENT');
-                        L('END:VEVENT');
-                    });
-                    cur += ICS_DAY_MS;
-                    if (++k % 500 === 0) await icsYield();
-                }
-            }
-
-            // 4. Split into parts: Google Calendar rejects/stalls on imports over 1 MB, so each part
-            //    is capped at ~900 KB.
             const enc = new TextEncoder();
-            const header = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Signa et Tempora Clock//Liturgical Hours//EN', 'CALSCALE:GREGORIAN',
-                icsFold('X-WR-CALNAME:' + icsEscape(`Signa et Tempora - ${city}`)), 'X-WR-TIMEZONE:' + tz].join('\r\n') + '\r\n';
-            const footer = 'END:VCALENDAR\r\n';
-            const MAX_BYTES = 900000, MAX_EVENTS = 100000;
+            const header = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Signa et Tempora Clock//Horarium//EN', 'CALSCALE:GREGORIAN',
+                icsFold('X-WR-CALNAME:' + icsEscape(`Horarium - ${city}`)), 'X-WR-TIMEZONE:' + cfg.tz].join('\r\n') + '\r\n';
             const parts = [];
-            let curBlocks = [], curBytes = 0;
-            for (const b of blocks) {
-                const nb = enc.encode(b).length;
-                if (curBlocks.length && (curBytes + nb > MAX_BYTES || curBlocks.length >= MAX_EVENTS)) {
-                    parts.push(curBlocks); curBlocks = []; curBytes = 0;
-                }
-                curBlocks.push(b); curBytes += nb;
-            }
-            if (curBlocks.length) parts.push(curBlocks);
-
+            for (let i = 0; i < events.length; i += HOR_MAX_EVENTS_PER_FILE) parts.push(events.slice(i, i + HOR_MAX_EVENTS_PER_FILE));
             const slug = city.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'location';
+            const startVal = document.getElementById('horStart').value;
             const names = [];
             for (let i = 0; i < parts.length; i++) {
-                const blob = new Blob([header + parts[i].join('') + footer], { type: 'text/calendar;charset=utf-8' });
-                const suffix = parts.length > 1 ? `_part${String(i + 1).padStart(2, '0')}of${String(parts.length).padStart(2, '0')}` : '';
-                const fname = `signa-et-tempora_${slug}_${startVal}_${years}y${suffix}.ics`;
+                const blob = new Blob([header + parts[i].map(x => x.text).join('') + 'END:VCALENDAR\r\n'], { type: 'text/calendar;charset=utf-8' });
+                const suffix = parts.length > 1 ? `_part${i + 1}of${parts.length}` : '';
+                const fname = `horarium_${slug}_${startVal}_${cfg.years}y${suffix}.ics`;
                 names.push(fname);
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = url; a.download = fname;
-                document.body.appendChild(a);
-                a.click();
-                a.remove();
+                document.body.appendChild(a); a.click(); a.remove();
                 setTimeout(() => URL.revokeObjectURL(url), 15000);
-                status.innerText = `Downloading part ${i + 1} of ${parts.length}...`;
                 if (i < parts.length - 1) await new Promise(r => setTimeout(r, 700));
             }
-
-            status.innerText = `Exported ${events.length.toLocaleString()} timed events` + (wantLatin ? ' + daily Roman/lunar dates' : '') +
-                (parts.length > 1 ? ` in ${parts.length} files (import each one; Google Calendar limits imports to 1 MB). Allow multiple downloads if the browser asks.` : ` \u2192 ${names[0]}`);
+            status.innerText = `Exported ${events.length.toLocaleString()} recurring events \u2192 ${names.join(', ')}` +
+                (skipped ? ` (${skipped} skipped: no sunrise/sunset at this latitude in those periods)` : '');
         } catch (err) {
             console.error(err);
             status.innerText = 'Export failed: ' + (err && err.message ? err.message : err);
         } finally {
-            icsBusy = false;
-            btn.disabled = false;
+            horBusy = false; btn.disabled = false;
+        }
+    }
+
+    function closeHorarium() {
+        const p = document.getElementById('horariumPanel');
+        if (p) p.classList.remove('open');
+        const b = document.getElementById('horariumBtn');
+        if (b) b.classList.remove('active');
+    }
+
+    function toggleHorarium() {
+        ['infoPanel', 'optionsPanel', 'liturgicalPanel', 'timePanel'].forEach(id => document.getElementById(id).classList.remove('open'));
+        ['infoBtn', 'settingsBtn', 'calendarBtn', 'timeBtn'].forEach(id => document.getElementById(id).classList.remove('active'));
+        const isOpen = document.getElementById('horariumPanel').classList.toggle('open');
+        document.getElementById('horariumBtn').classList.toggle('active', isOpen);
+        if (isOpen) {
+            initHorarium();
+            refreshHorariumLocationLabel();
+            horChanged();
         }
     }
 
     function toggleLiturgicalMenu() {
+        closeHorarium();
         const panel = document.getElementById('liturgicalPanel');
         const btn = document.getElementById('calendarBtn');
         
@@ -1893,14 +2179,12 @@
         btn.classList.toggle('active');
 
         if (isOpen) {
-            updateLiturgicalData();
-            initIcsExportUI();
-            refreshIcsLocationLabel();
-            updateIcsEstimate(); 
+            updateLiturgicalData(); 
         }
     }
 
     function toggleTimeMenu() {
+        closeHorarium();
         const panel = document.getElementById('timePanel');
         const btn = document.getElementById('timeBtn');
 
@@ -1916,6 +2200,7 @@
     }
 
     function toggleOptions() {
+        closeHorarium();
         const panel = document.getElementById('optionsPanel');
         const btn = document.getElementById('settingsBtn');
 
@@ -1931,6 +2216,7 @@
     }
 
     function toggleInfo() {
+        closeHorarium();
         const panel = document.getElementById('infoPanel');
         const btn = document.getElementById('infoBtn');
 
