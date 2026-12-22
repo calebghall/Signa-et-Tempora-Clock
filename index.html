@@ -692,7 +692,7 @@
         <div class="panel-header">
             <h3>Horarium Generator</h3>
         </div>
-        <p class="export-note">Build a daily schedule for <span id="horLocLabel">the current location</span>. Each event is either a fixed clock time or tied to the variable hours (dawn, sunrise, the third/sixth/ninth hour, sunset, dusk, night hours, midnight) plus an optional offset. The variable times are averaged per season, so the calendar file holds a few recurring events instead of one per day.</p>
+        <p class="export-note">Build a daily schedule for <span id="horLocLabel">the current location</span>. Each event is a fixed clock time, tied to the variable hours (dawn, sunrise, the third/sixth/ninth hour, sunset, dusk, night hours, midnight) plus an optional offset, or linked to another event (before or after it). The variable times are averaged per season, so the calendar file holds a few recurring events instead of one per day.</p>
 
         <div class="hor-box">
             <span class="export-title">Calendar settings</span>
@@ -741,9 +741,21 @@
             <div class="hor-scroll" id="horPreview"></div>
         </div>
 
-        <div class="export-row">
-            <button class="export-btn" id="horExportBtn" onclick="exportHorariumICS()">Download .ics</button>
-            <span class="export-status" id="horEstimate"></span>
+        <div class="hor-box">
+            <span class="export-title">Export</span>
+            <div class="export-row">
+                <button class="export-btn hor-dl" id="horExportBtn" onclick="horExport('ics')" title="Recurring events for a calendar app; also carries the horarium settings">.ics calendar</button>
+                <button class="export-btn secondary hor-dl" onclick="horExport('csv')" title="One row per event and period, local times, for spreadsheets or printing">.csv schedule</button>
+                <button class="export-btn secondary hor-dl" onclick="horExport('json')" title="Horarium settings plus the computed schedule">.json</button>
+                <span class="export-status" id="horEstimate"></span>
+            </div>
+            <span class="export-title">Import</span>
+            <div class="export-row">
+                <button type="button" class="export-btn secondary" onclick="document.getElementById('horImportFile').click()">Import horarium…</button>
+                <label class="export-check"><input type="checkbox" id="horAppend"> Add to the current list instead of replacing it</label>
+                <input type="file" id="horImportFile" accept=".json,.ics,application/json,text/calendar" hidden onchange="horImportFile(this)">
+            </div>
+            <p class="export-note">Import reads a <b>.json</b> from this tool, or an <b>.ics</b> it exported (the horarium settings are embedded in the file). Only the settings travel, not the location, so the times are recalculated for wherever the clock is set.</p>
         </div>
         <div class="export-status" id="horStatus"></div>
     </div>
@@ -1609,16 +1621,18 @@
     const HOR_DOW = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
     const HOR_CHIP = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
     const HOR_MAX_EVENTS_PER_FILE = 900;   // Google Calendar's importer times out above ~1000
-    // Liturgy of the Hours (Prime suppressed)
-    const HOR_PRESET = [
-        { title: 'Matins',   anchor: 'night6', dur: 30 },
-        { title: 'Lauds',    anchor: 'dawn',   dur: 30 },
-        { title: 'Terce',    anchor: 'day3',   dur: 15 },
-        { title: 'Sext',     anchor: 'day6',   dur: 15 },
-        { title: 'None',     anchor: 'day9',   dur: 15 },
-        { title: 'Vespers',  anchor: 'night0', dur: 30 },
-        { title: 'Compline', anchor: 'dusk',   dur: 20 }
-    ];
+    // Liturgy of the Hours (Prime suppressed). The Office of Readings is tethered to the start of Lauds;
+    // Lauds sits at Dawn.
+    function horPresetEntries() {
+        const lauds = horNewEntry({ title: 'Lauds', anchor: 'dawn', dur: 25 });
+        const readings = horNewEntry({ title: 'Office of Readings', anchor: 'link', link: lauds.id, rel: 'beforeStart', off: 0, dur: 30 });
+        return [readings, lauds,
+            horNewEntry({ title: 'Terce', anchor: 'day3', dur: 15 }),
+            horNewEntry({ title: 'Sext', anchor: 'day6', dur: 15 }),
+            horNewEntry({ title: 'None', anchor: 'day9', dur: 15 }),
+            horNewEntry({ title: 'Vespers', anchor: 'night0', dur: 25 }),
+            horNewEntry({ title: 'Compline', anchor: 'dusk', dur: 20 })];
+    }
 
     let horEntries = [];
     let horReady = false, horBusy = false, horToken = 0, horTimer = null;
@@ -1688,6 +1702,7 @@
     // ---------- anchors ----------
     function horAnchorLabel(k) {
         if (k === 'fixed') return 'Fixed clock time';
+        if (k === 'link') return 'Linked to another event';
         if (k === 'dawn') return 'Dawn';
         if (k === 'dusk') return 'Dusk';
         if (k.startsWith('day')) {
@@ -1702,7 +1717,7 @@
         const o = k => `<option value="${k}"${k === sel ? ' selected' : ''}>${horAnchorLabel(k)}</option>`;
         const days = Array.from({ length: 12 }, (_, n) => o('day' + n)).join('');
         const nights = ['night0', 'dusk'].map(o).join('') + Array.from({ length: 11 }, (_, n) => o('night' + (n + 1))).join('');
-        return o('fixed') + `<optgroup label="Day (hours counted from sunrise)">${o('dawn')}${days}</optgroup>` +
+        return o('fixed') + o('link') + `<optgroup label="Day (hours counted from sunrise)">${o('dawn')}${days}</optgroup>` +
                `<optgroup label="Night (hours counted from sunset)">${nights}</optgroup>`;
     }
 
@@ -1714,7 +1729,7 @@
     };
 
     function horNewEntry(p) {
-        return Object.assign({ id: horNewId(), title: '', anchor: 'day0', clock: '06:00', off: 0, unit: 'min', dur: 30, days: [0, 1, 2, 3, 4, 5, 6] }, p || {});
+        return Object.assign({ id: horNewId(), title: '', anchor: 'day0', clock: '06:00', off: 0, unit: 'min', link: '', rel: 'beforeStart', dur: 30, days: [0, 1, 2, 3, 4, 5, 6] }, p || {});
     }
 
     function horOffsetText(e) {
@@ -1746,7 +1761,7 @@
             if (saved.step) document.getElementById('horStep').value = saved.step;
             document.getElementById('horAlarm').checked = !!saved.alarm;
         } else {
-            horEntries = HOR_PRESET.map(horNewEntry);
+            horEntries = horPresetEntries();
         }
         const p = icsLocalDateParts(Date.now(), icsResolveTz());
         document.getElementById('horStart').value = `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`;
@@ -1756,17 +1771,29 @@
 
     // ---------- entry editor ----------
     function horEntryHTML(e, i) {
-        const fixed = e.anchor === 'fixed';
-        const when = fixed
-            ? `<label class="export-field">Time<input type="time" class="date-input" value="${horAttr(e.clock)}" onchange="horSet(${i},'clock',this.value)"></label>`
-            : `<label class="export-field">Offset<input type="number" step="any" class="date-input hor-num" value="${e.off}" oninput="horSet(${i},'off',parseFloat(this.value)||0)"></label>
+        const fixed = e.anchor === 'fixed', linked = e.anchor === 'link';
+        let when;
+        if (fixed) {
+            when = `<label class="export-field">Time<input type="time" class="date-input" value="${horAttr(e.clock)}" onchange="horSet(${i},'clock',this.value)"></label>`;
+        } else if (linked) {
+            const opts = '<option value="">(choose an event)</option>' + horEntries.map(x => x.id === e.id ? '' :
+                `<option value="${x.id}"${x.id === e.link ? ' selected' : ''}>${horAttr(x.title || '(untitled)')}</option>`).join('');
+            const rels = [['beforeStart', 'ends before it starts'], ['afterEnd', 'starts after it ends'], ['afterStart', 'starts after it starts']]
+                .map(([v, l]) => `<option value="${v}"${e.rel === v ? ' selected' : ''}>${l}</option>`).join('');
+            when = `<label class="export-field">Linked to<select class="date-input" onchange="horSet(${i},'link',this.value,true)">${opts}</select></label>
+                    <label class="export-field">This event<select class="date-input" onchange="horSet(${i},'rel',this.value)">${rels}</select></label>
+                    <label class="export-field">Gap (min)<input type="number" step="any" class="date-input hor-num" value="${e.off}" oninput="horSet(${i},'off',parseFloat(this.value)||0)"></label>`;
+        } else {
+            when = `<label class="export-field">Offset<input type="number" step="any" class="date-input hor-num" value="${e.off}" oninput="horSet(${i},'off',parseFloat(this.value)||0)"></label>
                <label class="export-field">Unit<select class="date-input" onchange="horSet(${i},'unit',this.value)">
                    <option value="min"${e.unit === 'min' ? ' selected' : ''}>minutes</option>
                    <option value="hr"${e.unit === 'hr' ? ' selected' : ''}>unequal hours</option></select></label>`;
+        }
+        const linkWarn = linked && !horLinkOk(e) ? '<p class="export-note" style="color:#f87171">Choose an event to link to (a link cannot loop back to itself).</p>' : '';
         const chips = HOR_CHIP.map((c, d) => `<button type="button" class="hor-chip${e.days.includes(d) ? ' on' : ''}" onclick="horToggleDay(${i},${d})">${c}</button>`).join('');
         return `<div class="hor-card">
             <div class="export-row">
-                <input type="text" class="hor-title" value="${horAttr(e.title)}" placeholder="Event name" oninput="horSet(${i},'title',this.value)">
+                <input type="text" class="hor-title" value="${horAttr(e.title)}" placeholder="Event name" oninput="horSet(${i},'title',this.value)" onchange="horRender()">
                 <button type="button" class="hor-x" title="Remove" onclick="horDel(${i})">\u00d7</button>
             </div>
             <div class="export-row">
@@ -1774,6 +1801,7 @@
                 ${when}
                 <label class="export-field">Length (min)<input type="number" min="1" class="date-input hor-num" value="${e.dur}" oninput="horSet(${i},'dur',Math.max(1,parseInt(this.value)||1))"></label>
             </div>
+            ${linkWarn}
             <div class="hor-days">${chips}</div>
         </div>`;
     }
@@ -1796,8 +1824,8 @@
         horRender();
     }
     function horAdd() { horEntries.push(horNewEntry({ title: 'New event' })); horRender(); }
-    function horDel(i) { horEntries.splice(i, 1); horRender(); }
-    function horLoadPreset() { HOR_PRESET.forEach(p => horEntries.push(horNewEntry(p))); horRender(); }
+    function horDel(i) { const id = horEntries[i].id; horEntries.splice(i, 1); horEntries.forEach(e => { if (e.link === id) e.link = ''; }); horRender(); }
+    function horLoadPreset() { horPresetEntries().forEach(e => horEntries.push(e)); horRender(); }
     function horClear() { horEntries = []; horRender(); }
 
     function horChanged() {
@@ -1882,6 +1910,68 @@
         if (base == null) return null;
         if (e.unit === 'hr') return hr == null ? null : base + e.off * hr;
         return base + e.off * 60000;
+    }
+
+    // ---------- links between events ----------
+    const horMidCache = new Map();
+    function horMidOf(day, cfg) {
+        const k = cfg.cacheKey + 'm' + day;
+        let v = horMidCache.get(k);
+        if (v === undefined) {
+            const dt = new Date(day * HOR_DAY);
+            v = icsLocalMidnightUtc(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate(), cfg.tz);
+            horMidCache.set(k, v);
+        }
+        return v;
+    }
+    function horById() { const m = new Map(); horEntries.forEach(e => m.set(e.id, e)); return m; }
+
+    // true when the event's time depends on the sun somewhere along its link chain
+    function horIsSolar(e, byId, seen) {
+        seen = seen || new Set();
+        if (e.anchor === 'fixed') return false;
+        if (e.anchor !== 'link') return true;
+        if (seen.has(e.id)) return false;
+        seen.add(e.id);
+        const L = byId.get(e.link);
+        return L ? horIsSolar(L, byId, seen) : false;
+    }
+    // link target exists and the chain does not loop
+    function horLinkOk(e) {
+        const byId = horById(), seen = new Set();
+        let cur = e;
+        while (cur && cur.anchor === 'link') {
+            if (seen.has(cur.id)) return false;
+            seen.add(cur.id);
+            cur = byId.get(cur.link);
+            if (!cur) return false;
+        }
+        return true;
+    }
+    // Start instant (UTC ms) of an event on a given local day, resolving links recursively
+    function horStartMs(e, day, cfg, byId, stack) {
+        if (e.anchor === 'fixed') return horMidOf(day, cfg) + horClockMin(e) * 60000;
+        if (e.anchor === 'link') {
+            const L = byId.get(e.link);
+            if (!L || (stack && stack.has(e.id))) return null;
+            const st = new Set(stack || []); st.add(e.id);
+            const ls = horStartMs(L, day, cfg, byId, st);
+            if (ls == null) return null;
+            if (e.rel === 'afterEnd') return ls + L.dur * 60000 + e.off * 60000;
+            if (e.rel === 'afterStart') return ls + e.off * 60000;
+            return ls - e.off * 60000 - e.dur * 60000;   // beforeStart: ends `off` min before L starts
+        }
+        return horAnchorMs(e, horSun(day, cfg));
+    }
+    function horDescribe(e) {
+        if (e.anchor === 'fixed') return 'Fixed clock time';
+        if (e.anchor === 'link') {
+            const L = horById().get(e.link), n = L ? (L.title || '(untitled)') : '?', g = e.off || 0;
+            if (e.rel === 'afterEnd') return g ? `${g} min after ${n} ends` : `When ${n} ends`;
+            if (e.rel === 'afterStart') return g ? `${g} min after ${n} starts` : `With ${n}`;
+            return g ? `Ends ${g} min before ${n} starts` : `Ends when ${n} starts`;
+        }
+        return horAnchorLabel(e.anchor) + horOffsetText(e);
     }
 
     // ---------- timezone offsets / segments ----------
@@ -1973,21 +2063,20 @@
 
     // Mean time-of-day (minutes after local midnight of the occurrence's own date) per entry over a segment
     async function horMeans(entries, seg, cfg, tick) {
+        const byId = horById();
+        const solar = entries.map(e => horIsSolar(e, byId));
+        const anySolar = solar.some(Boolean);
         const vals = entries.map(() => []);
-        const solarAny = entries.some(e => e.anchor !== 'fixed');
-        entries.forEach((e, i) => { if (e.anchor === 'fixed') vals[i] = [horClockMin(e)]; });
-        if (solarAny) {
-            let c = 0;
-            for (let d = seg.start; d <= seg.end; d++) {
-                const s = horSun(d, cfg);
-                entries.forEach((e, i) => {
-                    if (e.anchor === 'fixed') return;
-                    const ms = horAnchorMs(e, s);
-                    if (ms == null) return;
-                    vals[i].push((ms - s.mid) / 60000);
-                });
-                if (tick && ++c % 25 === 0) await horYield();
-            }
+        let c = 0;
+        for (let d = seg.start; d <= seg.end; d++) {
+            const mid = horMidOf(d, cfg);
+            entries.forEach((e, i) => {
+                if (!solar[i] && d > seg.start) return;   // clock-based chains repeat every day of a segment
+                const ms = horStartMs(e, d, cfg, byId, null);
+                if (ms != null) vals[i].push((ms - mid) / 60000);
+            });
+            if (!anySolar) break;
+            if (tick && ++c % 25 === 0) await horYield();
         }
         // { t: mean minutes after local midnight, dev: worst deviation of any day from that mean }
         return vals.map(v => {
@@ -2031,10 +2120,10 @@
         let h = '<table class="hor-table"><thead><tr><th></th>' +
             cols.map(c => `<th>${horAttr(c.head)}<small>${horAttr(c.sub)}</small></th>`).join('') + '</tr></thead><tbody>';
         horEntries.forEach((e, i) => {
-            h += `<tr><td class="hor-name">${horAttr(e.title || '(untitled)')}<small>${horAttr(horAnchorLabel(e.anchor) + horOffsetText(e))}</small></td>` +
+            h += `<tr><td class="hor-name">${horAttr(e.title || '(untitled)')}<small>${horAttr(horDescribe(e))}</small></td>` +
                 colMeans.map((m, ci) => {
                     if (m[i] == null) return '<td>\u2014</td>';
-                    const drift = ci > 0 && horEntries[i].anchor !== 'fixed' && m[i].dev >= 1 ? `<small>\u00b1${Math.round(m[i].dev)} min</small>` : '';
+                    const drift = ci > 0 && m[i].dev >= 1 ? `<small>\u00b1${Math.round(m[i].dev)} min</small>` : '';
                     return `<td>${horFmtT(m[i].t, ci === 0 ? 1 : cfg.step)}${drift}</td>`;
                 }).join('') + '</tr>';
         });
@@ -2049,99 +2138,261 @@
         const cfg = horConfig();
         if (!el) return;
         if (!cfg) { el.innerText = ''; return; }
-        const nS = horEntries.filter(e => e.anchor !== 'fixed').length, nF = horEntries.length - nS;
+        const byId = horById();
+        const nS = horEntries.filter(e => horIsSolar(e, byId)).length, nF = horEntries.length - nS;
         const total = nS * horSegments(cfg.startDay, cfg.endDay, cfg, true).length + nF * horSegments(cfg.startDay, cfg.endDay, cfg, false).length;
         const files = Math.max(1, Math.ceil(total / HOR_MAX_EVENTS_PER_FILE));
         el.innerText = `\u2248 ${total.toLocaleString()} recurring events` + (files > 1 ? ` (${files} files)` : '');
     }
 
-    // ---------- export ----------
-    async function exportHorariumICS() {
+    // ---------- schedule (shared by .ics / .csv / .json) ----------
+    const HOR_DAYNAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const horIso = day => new Date(day * HOR_DAY).toISOString().slice(0, 10);
+    const horHHMM = m => {
+        const r = ((Math.round(m) % 1440) + 1440) % 1440;
+        return `${String(Math.floor(r / 60)).padStart(2, '0')}:${String(r % 60).padStart(2, '0')}`;
+    };
+
+    // One row per (event x period). Times are minutes after local midnight of the row's own date.
+    async function horBuildSchedule(cfg, status) {
+        const active = horEntries.filter(e => e.days.length > 0);
+        const byId = horById();
+        const solarEntries = active.filter(e => horIsSolar(e, byId));
+        const fixedEntries = active.filter(e => !horIsSolar(e, byId));
+        const rows = [];
+        let skipped = 0;
+
+        const segRange = s => `${horFmtDay(s.start, true)} \u2013 ${horFmtDay(s.end, true)} (${s.abbr})`;
+        const add = (e, seg, t, dev, desc) => {
+            const off = seg.off * 60000;
+            const dowOf = d => new Date(d * HOR_DAY).getUTCDay();
+            let d0 = null, d1 = null;
+            for (let d = seg.start; d <= seg.end && d < seg.start + 7; d++) if (e.days.includes(dowOf(d))) { d0 = d; break; }
+            for (let d = seg.end; d >= seg.start && d > seg.end - 7; d--) if (e.days.includes(dowOf(d))) { d1 = d; break; }
+            if (d0 === null) return;
+            const inst = d => d * HOR_DAY - off + t * 60000;
+            rows.push({ e, seg, t, dev, desc, d0, d1, startMs: inst(d0), untilMs: inst(d1), shift: Math.floor((t * 60000 - off) / HOR_DAY) });
+        };
+
+        const segsS = solarEntries.length ? horSegments(cfg.startDay, cfg.endDay, cfg, true) : [];
+        for (let i = 0; i < segsS.length; i++) {
+            status.innerText = `Averaging daily times\u2026 ${Math.round(100 * i / segsS.length)}%`;
+            const means = await horMeans(solarEntries, segsS[i], cfg, true);
+            solarEntries.forEach((e, k) => {
+                if (means[k] == null) { skipped++; return; }
+                const t = Math.round(means[k].t / cfg.step) * cfg.step;
+                add(e, segsS[i], t, means[k].dev, `${horDescribe(e)}\n${segsS[i].label ? segsS[i].label + ': ' : ''}${segRange(segsS[i])}\nAverage of the daily times over this period, rounded to ${cfg.step} min.`);
+            });
+        }
+        const segsF = fixedEntries.length ? horSegments(cfg.startDay, cfg.endDay, cfg, false) : [];
+        for (const seg of segsF) {
+            const means = await horMeans(fixedEntries, seg, cfg, false);
+            fixedEntries.forEach((e, k) => {
+                if (means[k] == null) { skipped++; return; }
+                add(e, seg, Math.round(means[k].t), 0, `${horDescribe(e)}\n${segRange(seg)}`);
+            });
+        }
+        rows.sort((a, b) => a.startMs - b.startMs);
+        return { rows, skipped, active };
+    }
+
+    // ---------- configuration snapshot (location-independent) ----------
+    function horSnapshot() {
+        return {
+            format: 'sett-horarium', version: 1,
+            settings: {
+                grouping: document.getElementById('horGrouping').value,
+                years: document.getElementById('horYears').value,
+                step: document.getElementById('horStep').value,
+                alarm: document.getElementById('horAlarm').checked
+            },
+            entries: horEntries.map(e => ({ id: e.id, title: e.title, anchor: e.anchor, clock: e.clock, off: e.off, unit: e.unit,
+                link: e.link, rel: e.rel, dur: e.dur, days: e.days.slice() }))
+        };
+    }
+    const horB64 = s => btoa(unescape(encodeURIComponent(s)));
+    const horUnB64 = s => decodeURIComponent(escape(atob(s)));
+
+    // ---------- format writers ----------
+    function horIcsEventText(r, cfg, tag, stampNow) {
+        const e = r.e;
+        const lines = ['BEGIN:VEVENT', `UID:hor-${e.id}-${r.seg.start}-${tag}@sett`, `DTSTAMP:${stampNow}`, `DTSTART:${icsStamp(r.startMs)}`, `DURATION:PT${e.dur}M`];
+        if (r.d1 !== r.d0) {
+            const until = icsStamp(r.untilMs);
+            if (e.days.length === 7) lines.push(`RRULE:FREQ=DAILY;UNTIL=${until}`);
+            else lines.push(`RRULE:FREQ=WEEKLY;BYDAY=${e.days.map(w => HOR_DOW[(((w + r.shift) % 7) + 7) % 7]).join(',')};UNTIL=${until}`);
+        }
+        lines.push('SUMMARY:' + icsEscape(e.title || 'Horarium'), 'DESCRIPTION:' + icsEscape(r.desc), 'TRANSP:TRANSPARENT');
+        if (cfg.alarm) lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsEscape(e.title || 'Horarium'), 'TRIGGER:PT0S', 'END:VALARM');
+        lines.push('END:VEVENT');
+        return lines.map(icsFold).join('\r\n') + '\r\n';
+    }
+
+    function horOffsetLabel(min) {
+        const a = Math.abs(min);
+        return `UTC${min < 0 ? '-' : '+'}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`;
+    }
+
+    function horScheduleRows(rows) {
+        return rows.map(r => ({
+            event: r.e.title || 'Horarium',
+            rule: horDescribe(r.e),
+            period: r.seg.label || '',
+            from: horIso(r.seg.start), to: horIso(r.seg.end),
+            utcOffset: horOffsetLabel(r.seg.off), zone: r.seg.abbr,
+            start: horHHMM(r.t), dayShift: Math.floor(r.t / 1440),
+            end: horHHMM(r.t + r.e.dur), lengthMin: r.e.dur,
+            weekdays: r.e.days.map(d => HOR_DAYNAMES[d]),
+            maxDriftMin: Math.round(r.dev)
+        }));
+    }
+
+    function horCsvText(rows) {
+        const q = v => { v = String(v); return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+        const head = ['Event', 'Rule', 'Period', 'From', 'To', 'UTC offset', 'Zone', 'Start (local)', 'Day shift', 'End (local)', 'Length (min)', 'Weekdays', 'Max drift (min)'];
+        const out = [head.map(q).join(',')];
+        horScheduleRows(rows).forEach(r => out.push([r.event, r.rule, r.period, r.from, r.to, r.utcOffset, r.zone, r.start, r.dayShift,
+            r.end, r.lengthMin, r.weekdays.join(' '), r.maxDriftMin].map(q).join(',')));
+        return '\ufeff' + out.join('\r\n') + '\r\n';
+    }
+
+    function horDownload(name, text, mime) {
+        const url = URL.createObjectURL(new Blob([text], { type: mime }));
+        const a = document.createElement('a');
+        a.href = url; a.download = name;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 15000);
+    }
+
+    // ---------- export dispatcher ----------
+    async function horExport(kind) {
         if (horBusy) return;
         const cfg = horConfig();
         const status = document.getElementById('horStatus');
-        const btn = document.getElementById('horExportBtn');
         if (!cfg) { status.innerText = 'Location or start date not ready.'; return; }
-        const active = horEntries.filter(e => e.days.length > 0);
-        if (!active.length) { status.innerText = 'Add at least one event with at least one weekday selected.'; return; }
+        if (!horEntries.some(e => e.days.length > 0)) { status.innerText = 'Add at least one event with at least one weekday selected.'; return; }
 
-        horBusy = true; btn.disabled = true;
+        horBusy = true;
+        const btns = document.querySelectorAll('.hor-dl');
+        btns.forEach(b => b.disabled = true);
         try {
             const city = localStorage.getItem('unequalClockCity') || document.getElementById('cityInput').value || 'Current location';
-            const solarEntries = active.filter(e => e.anchor !== 'fixed');
-            const fixedEntries = active.filter(e => e.anchor === 'fixed');
-            const events = [];
-            const tag = `${cfg.lat.toFixed(3)}_${cfg.lon.toFixed(3)}`;
-            const stampNow = icsStamp(Date.now());
-            let skipped = 0;
-
-            const addEvent = (e, seg, t, desc) => {
-                const off = seg.off * 60000;
-                const dowOf = d => new Date(d * HOR_DAY).getUTCDay();
-                let d0 = null, d1 = null;
-                for (let d = seg.start; d <= seg.end && d < seg.start + 7; d++) if (e.days.includes(dowOf(d))) { d0 = d; break; }
-                for (let d = seg.end; d >= seg.start && d > seg.end - 7; d--) if (e.days.includes(dowOf(d))) { d1 = d; break; }
-                if (d0 === null) return;
-                const inst = d => d * HOR_DAY - off + t * 60000;
-                const lines = ['BEGIN:VEVENT', `UID:hor-${e.id}-${seg.start}-${tag}@sett`, `DTSTAMP:${stampNow}`, `DTSTART:${icsStamp(inst(d0))}`,
-                    `DURATION:PT${e.dur}M`];
-                if (d1 !== d0) {
-                    const shift = Math.floor((t * 60000 - off) / HOR_DAY);
-                    const until = icsStamp(inst(d1));
-                    if (e.days.length === 7) lines.push(`RRULE:FREQ=DAILY;UNTIL=${until}`);
-                    else lines.push(`RRULE:FREQ=WEEKLY;BYDAY=${e.days.map(w => HOR_DOW[(((w + shift) % 7) + 7) % 7]).join(',')};UNTIL=${until}`);
-                }
-                lines.push('SUMMARY:' + icsEscape(e.title || 'Horarium'), 'DESCRIPTION:' + icsEscape(desc), 'TRANSP:TRANSPARENT');
-                if (cfg.alarm) lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsEscape(e.title || 'Horarium'), 'TRIGGER:PT0S', 'END:VALARM');
-                lines.push('END:VEVENT');
-                events.push({ ms: inst(d0), text: lines.map(icsFold).join('\r\n') + '\r\n' });
-            };
-
-            const segRange = s => `${horFmtDay(s.start, true)} \u2013 ${horFmtDay(s.end, true)} (${s.abbr})`;
-            const segsS = solarEntries.length ? horSegments(cfg.startDay, cfg.endDay, cfg, true) : [];
-            for (let i = 0; i < segsS.length; i++) {
-                status.innerText = `Averaging daily times\u2026 ${Math.round(100 * i / segsS.length)}%`;
-                const means = await horMeans(solarEntries, segsS[i], cfg, true);
-                solarEntries.forEach((e, k) => {
-                    if (means[k] == null) { skipped++; return; }
-                    const t = Math.round(means[k].t / cfg.step) * cfg.step;
-                    addEvent(e, segsS[i], t, `${horAnchorLabel(e.anchor)}${horOffsetText(e)}\n${segsS[i].label ? segsS[i].label + ': ' : ''}${segRange(segsS[i])}\nAverage of the daily times over this period, rounded to ${cfg.step} min.`);
-                });
-            }
-            const segsF = fixedEntries.length ? horSegments(cfg.startDay, cfg.endDay, cfg, false) : [];
-            for (const seg of segsF) {
-                fixedEntries.forEach(e => addEvent(e, seg, horClockMin(e), `Fixed clock time\n${segRange(seg)}`));
-            }
-            events.sort((a, b) => a.ms - b.ms);
-
-            const enc = new TextEncoder();
-            const header = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Signa et Tempora Clock//Horarium//EN', 'CALSCALE:GREGORIAN',
-                icsFold('X-WR-CALNAME:' + icsEscape(`Horarium - ${city}`)), 'X-WR-TIMEZONE:' + cfg.tz].join('\r\n') + '\r\n';
-            const parts = [];
-            for (let i = 0; i < events.length; i += HOR_MAX_EVENTS_PER_FILE) parts.push(events.slice(i, i + HOR_MAX_EVENTS_PER_FILE));
+            const { rows, skipped } = await horBuildSchedule(cfg, status);
             const slug = city.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'location';
-            const startVal = document.getElementById('horStart').value;
-            const names = [];
-            for (let i = 0; i < parts.length; i++) {
-                const blob = new Blob([header + parts[i].map(x => x.text).join('') + 'END:VCALENDAR\r\n'], { type: 'text/calendar;charset=utf-8' });
-                const suffix = parts.length > 1 ? `_part${i + 1}of${parts.length}` : '';
-                const fname = `horarium_${slug}_${startVal}_${cfg.years}y${suffix}.ics`;
-                names.push(fname);
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url; a.download = fname;
-                document.body.appendChild(a); a.click(); a.remove();
-                setTimeout(() => URL.revokeObjectURL(url), 15000);
-                if (i < parts.length - 1) await new Promise(r => setTimeout(r, 700));
+            const base = `horarium_${slug}_${document.getElementById('horStart').value}_${cfg.years}y`;
+            const note = skipped ? ` (${skipped} skipped: no computable time, e.g. polar day/night or an event with a missing or looping link)` : '';
+
+            if (kind === 'csv') {
+                horDownload(base + '.csv', horCsvText(rows), 'text/csv;charset=utf-8');
+                status.innerText = `Exported ${rows.length.toLocaleString()} rows \u2192 ${base}.csv${note}`;
+            } else if (kind === 'json') {
+                const doc = Object.assign(horSnapshot(), {
+                    exportedFor: { city, lat: cfg.lat, lon: cfg.lon, timeZone: cfg.tz, start: document.getElementById('horStart').value, years: cfg.years },
+                    schedule: horScheduleRows(rows)
+                });
+                horDownload(base + '.json', JSON.stringify(doc, null, 2), 'application/json');
+                status.innerText = `Exported configuration and ${rows.length.toLocaleString()} schedule rows \u2192 ${base}.json${note}`;
+            } else {
+                const tag = `${cfg.lat.toFixed(3)}_${cfg.lon.toFixed(3)}`;
+                const stampNow = icsStamp(Date.now());
+                const blocks = rows.map(r => horIcsEventText(r, cfg, tag, stampNow));
+                const header = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Signa et Tempora Clock//Horarium//EN', 'CALSCALE:GREGORIAN',
+                    icsFold('X-WR-CALNAME:' + icsEscape(`Horarium - ${city}`)), 'X-WR-TIMEZONE:' + cfg.tz,
+                    icsFold('X-SETT-HORARIUM:' + horB64(JSON.stringify(horSnapshot())))].join('\r\n') + '\r\n';
+                const parts = [];
+                for (let i = 0; i < blocks.length; i += HOR_MAX_EVENTS_PER_FILE) parts.push(blocks.slice(i, i + HOR_MAX_EVENTS_PER_FILE));
+                const names = [];
+                for (let i = 0; i < parts.length; i++) {
+                    const fname = base + (parts.length > 1 ? `_part${i + 1}of${parts.length}` : '') + '.ics';
+                    names.push(fname);
+                    horDownload(fname, header + parts[i].join('') + 'END:VCALENDAR\r\n', 'text/calendar;charset=utf-8');
+                    if (i < parts.length - 1) await new Promise(r => setTimeout(r, 700));
+                }
+                status.innerText = `Exported ${rows.length.toLocaleString()} recurring events \u2192 ${names.join(', ')}${note}`;
             }
-            status.innerText = `Exported ${events.length.toLocaleString()} recurring events \u2192 ${names.join(', ')}` +
-                (skipped ? ` (${skipped} skipped: no sunrise/sunset at this latitude in those periods)` : '');
         } catch (err) {
             console.error(err);
             status.innerText = 'Export failed: ' + (err && err.message ? err.message : err);
         } finally {
-            horBusy = false; btn.disabled = false;
+            horBusy = false;
+            btns.forEach(b => b.disabled = false);
         }
+    }
+
+    // ---------- import ----------
+    function horOkAnchor(a) {
+        return a === 'fixed' || a === 'link' || a === 'dawn' || a === 'dusk' || /^day([0-9]|1[01])$/.test(a) || /^night([0-9]|1[01])$/.test(a);
+    }
+
+    // Accepts a horarium .json (this tool's export) or an .ics exported by this tool (embedded X-SETT-HORARIUM)
+    function horParseImport(text) {
+        let doc;
+        if (/^\s*BEGIN:VCALENDAR/i.test(text)) {
+            const m = /^X-SETT-HORARIUM:(.+)$/m.exec(text.replace(/\r?\n[ \t]/g, ''));
+            if (!m) throw new Error('This .ics file has no embedded horarium (only files exported from this tool do).');
+            doc = JSON.parse(horUnB64(m[1].trim()));
+        } else {
+            doc = JSON.parse(text.replace(/^\ufeff/, ''));
+        }
+        if (!doc || doc.format !== 'sett-horarium' || !Array.isArray(doc.entries)) throw new Error('Not a horarium configuration file.');
+        if (doc.version !== 1) throw new Error('Unsupported horarium file version: ' + doc.version);
+        if (doc.entries.length > 200) throw new Error('Too many events in file (limit 200).');
+        return doc;
+    }
+
+    function horImportApply(doc, append) {
+        const used = new Set(append ? horEntries.map(e => e.id) : []);
+        const idMap = new Map();
+        const incoming = doc.entries.map(raw => {
+            const oldId = String(raw.id || '');
+            let id = /^[A-Za-z0-9]{1,16}$/.test(oldId) && !used.has(oldId) ? oldId : horNewId();
+            while (used.has(id)) id = horNewId();
+            used.add(id); idMap.set(oldId, id);
+            const num = (v, d, lo, hi) => { v = Number(v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
+            return {
+                id, title: String(raw.title || '').slice(0, 80),
+                anchor: horOkAnchor(raw.anchor) ? raw.anchor : 'day0',
+                clock: /^\d{1,2}:\d{2}$/.test(raw.clock || '') ? raw.clock : '06:00',
+                off: num(raw.off, 0, -1440, 1440), unit: raw.unit === 'hr' ? 'hr' : 'min',
+                link: String(raw.link || ''), rel: ['beforeStart', 'afterEnd', 'afterStart'].includes(raw.rel) ? raw.rel : 'beforeStart',
+                dur: Math.round(num(raw.dur, 30, 1, 1440)),
+                days: Array.isArray(raw.days) ? [...new Set(raw.days.map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [0, 1, 2, 3, 4, 5, 6]
+            };
+        });
+        incoming.forEach(e => { e.link = idMap.get(e.link) || ''; });
+        horEntries = append ? horEntries.concat(incoming) : incoming;
+        if (!append && doc.settings) {
+            const s = doc.settings, set = (id, v, ok) => { if (ok.includes(String(v))) document.getElementById(id).value = String(v); };
+            set('horGrouping', s.grouping, ['1', '4', '8', '12']);
+            set('horYears', s.years, ['1', '2', '3', '5']);
+            set('horStep', s.step, ['1', '5', '10', '15']);
+            document.getElementById('horAlarm').checked = !!s.alarm;
+        }
+        horRender();
+        return incoming.length;
+    }
+
+    function horImportFile(input) {
+        const file = input.files && input.files[0];
+        input.value = '';
+        const status = document.getElementById('horStatus');
+        if (!file) return;
+        if (file.size > 2000000) { status.innerText = 'Import failed: file is too large.'; return; }
+        const append = document.getElementById('horAppend').checked;
+        const reader = new FileReader();
+        reader.onload = () => {
+            try {
+                const doc = horParseImport(String(reader.result));
+                if (!append && horEntries.length && !confirm('Replace the current horarium with the imported one?')) return;
+                const n = horImportApply(doc, append);
+                const where = doc.exportedFor && doc.exportedFor.city ? ` (exported for ${doc.exportedFor.city})` : '';
+                status.innerText = `Imported ${n} event${n === 1 ? '' : 's'}${where}. Times are recalculated for the current location.`;
+            } catch (err) {
+                status.innerText = 'Import failed: ' + (err && err.message ? err.message : err);
+            }
+        };
+        reader.onerror = () => { status.innerText = 'Import failed: the file could not be read.'; };
+        reader.readAsText(file);
     }
 
     function closeHorarium() {
