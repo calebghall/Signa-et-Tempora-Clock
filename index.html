@@ -735,7 +735,6 @@
                 </label>
             </div>
             <label class="export-check"><input type="checkbox" id="horAlarm" onchange="horChanged()"> Alert at event time</label>
-            <label class="export-check" title="Sleep blocks use the earliest day of each period, so the wake-up time holds for every day, not just on average"><input type="checkbox" id="horWorst" checked onchange="horChanged()"> Plan wake-up for the earliest day of each period</label>
         </div>
 
         <div id="horEntries"></div>
@@ -1754,7 +1753,7 @@
         try {
             localStorage.setItem(HOR_STORE, JSON.stringify({
                 entries: horEntries, sleeps: horSleeps,
-                worst: document.getElementById('horWorst').checked, drift: document.getElementById('horDrift').value,
+                drift: document.getElementById('horDrift').value,
                 grouping: document.getElementById('horGrouping').value,
                 years: document.getElementById('horYears').value,
                 step: document.getElementById('horStep').value,
@@ -1770,7 +1769,6 @@
         if (saved && Array.isArray(saved.entries)) {
             horEntries = saved.entries.map(horNewEntry);
             horSleeps = Array.isArray(saved.sleeps) ? saved.sleeps.map(horNewSleep) : [];
-            document.getElementById('horWorst').checked = saved.worst !== false;
             if (saved.drift) document.getElementById('horDrift').value = saved.drift;
             if (saved.grouping) document.getElementById('horGrouping').value = saved.grouping;
             if (saved.years) document.getElementById('horYears').value = saved.years;
@@ -1821,7 +1819,7 @@
             <div class="hor-days">${chips}</div>
             <details class="hor-more"><summary>Sleep rules</summary>
                 <div class="export-row">
-                    <label class="export-check"><input type="checkbox" ${e.required === false ? '' : 'checked'} onchange="horSet(${i},'required',this.checked)"> Wake up for this event</label>
+                    <label class="export-check" title="Counted for the wake-up time whatever time of day it falls. Untick for night events that should not set it."><input type="checkbox" ${e.required === false ? '' : 'checked'} onchange="horSet(${i},'required',this.checked)"> Wake up for this event</label>
                     <label class="export-field">Needs free before (min)<input type="number" min="0" class="date-input hor-num" value="${e.lead || 0}" oninput="horSet(${i},'lead',Math.max(0,parseInt(this.value)||0))"></label>
                     <label class="export-field">If it falls during sleep<select class="date-input" onchange="horSet(${i},'skipAsleep',this.value==='skip')">
                         <option value="keep"${e.skipAsleep ? '' : ' selected'}>keep it</option><option value="skip"${e.skipAsleep ? ' selected' : ''}>leave it out of the export</option></select></label>
@@ -1879,7 +1877,6 @@
             years: parseInt(document.getElementById('horYears').value, 10) || 1,
             step: parseInt(document.getElementById('horStep').value, 10) || 5,
             alarm: document.getElementById('horAlarm').checked,
-            worst: document.getElementById('horWorst').checked,
             maxDrift: Math.min(120, Math.max(5, parseInt(document.getElementById('horDrift').value, 10) || 15))
         };
         const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(document.getElementById('horStart').value);
@@ -2201,20 +2198,20 @@
 
     // valById: Map(entry id -> {t, dev}) for the period; bedVal: {t} for an anchored bedtime
     function horSolveSleep(sl, valById, bedVal, cfg) {
-        const step = cfg.step, need = Math.round(sl.need * 60), dayStart = horHM(sl.dayStart);
+        const step = cfg.step, need = Math.round(sl.need * 60);
         let W = null, binding = '';
         if (sl.wakeMode === 'clock') {
             W = horHM(sl.wakeClock); binding = 'the chosen wake time';
         } else if (sl.wakeMode === 'event') {
             const e = horById().get(sl.wakeEvent), v = e ? valById.get(e.id) : null;
-            if (v) { W = v.t - (cfg.worst ? v.dev : 0) - (e.lead || 0) - sl.buffer; binding = e.title || '(untitled)'; }
+            if (v) { W = Math.round(v.t / step) * step - (e.lead || 0) - sl.buffer; binding = e.title || '(untitled)'; }
         } else {
             let best = null;
             for (const e of horEntries) {
                 if (e.required === false || !e.days.some(d => sl.days.includes(d))) continue;
                 const v = valById.get(e.id);
-                if (!v || v.t < dayStart || v.t >= 1440) continue;
-                const s = v.t - (cfg.worst ? v.dev : 0) - (e.lead || 0);
+                if (!v || v.t < 0 || v.t >= 1440) continue; // the per-event "Wake up for this event" flag decides, not the time of day
+                const s = Math.round(v.t / step) * step - (e.lead || 0); // the calendar entry is exported at this time
                 if (best === null || s < best.s) best = { s, e };
             }
             if (best) { W = best.s - sl.buffer; binding = best.e.title || '(untitled)'; }
@@ -2291,7 +2288,6 @@
         }
         if (s.wakeMode === 'clock') wake += `<label class="export-field">Time<input type="time" class="date-input" value="${horAttr(s.wakeClock)}" onchange="horSleepSet(${i},'wakeClock',this.value)"></label>`;
         if (s.wakeMode !== 'clock') wake += `<label class="export-field">Get-ready buffer (min)<input type="number" min="0" class="date-input hor-num" value="${s.buffer}" oninput="horSleepSet(${i},'buffer',Math.max(0,parseInt(this.value)||0))"></label>`;
-        if (s.wakeMode === 'auto') wake += `<label class="export-field" title="Events earlier than this are treated as night events and do not set the wake-up time">Day starts at<input type="time" class="date-input" value="${horAttr(s.dayStart)}" onchange="horSleepSet(${i},'dayStart',this.value)"></label>`;
 
         let bed = `<label class="export-field">Bedtime<select class="date-input" onchange="horSleepSet(${i},'bedMode',this.value,true)">` +
             opt('calc', 'calculated from wake-by and sleep needed', s.bedMode) + opt('clock', 'a clock time', s.bedMode) + opt('anchor', 'tied to a variable time', s.bedMode) + '</select></label>';
@@ -2501,7 +2497,6 @@
                 years: document.getElementById('horYears').value,
                 step: document.getElementById('horStep').value,
                 alarm: document.getElementById('horAlarm').checked,
-                worst: document.getElementById('horWorst').checked,
                 maxDrift: parseInt(document.getElementById('horDrift').value, 10) || 15
             },
             entries: horEntries.map(e => ({ id: e.id, title: e.title, anchor: e.anchor, clock: e.clock, off: e.off, unit: e.unit,
@@ -2688,7 +2683,6 @@
             set('horYears', s.years, ['1', '2', '3', '5']);
             set('horStep', s.step, ['1', '5', '10', '15']);
             document.getElementById('horAlarm').checked = !!s.alarm;
-            document.getElementById('horWorst').checked = s.worst !== false;
         }
         horRender();
         return incoming.length + incomingSleeps.length;
