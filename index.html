@@ -250,6 +250,16 @@
         .hor-name { font-weight: 600; }
         .hor-bad { color: #f87171 !important; }
         .hor-sleep { border-left: 3px solid #6366f1; }
+        .hor-dim { opacity: 0.55; }
+        .hor-sets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+        .hor-tab {
+            padding: 6px 12px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.15); background: transparent;
+            color: var(--text-muted); font-size: 13px; font-weight: 600; cursor: pointer;
+        }
+        .hor-tab.on { background: var(--accent-day); color: #000; border-color: var(--accent-day); }
+        .hor-lim { display: flex; align-items: center; gap: 6px; }
+        .hor-clr { border: none; background: var(--input-bg); color: var(--text-muted); width: 30px; height: 30px; border-radius: 8px; font-size: 18px; cursor: pointer; line-height: 1; }
+        .hor-clr:hover { color: #ef4444; }
         .hor-checks { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.6; color: var(--text-muted); }
         .hor-more summary { cursor: pointer; font-size: 13px; color: var(--text-muted); padding: 4px 0; }
         .hor-more .export-row { margin-top: 10px; }
@@ -737,6 +747,7 @@
             <label class="export-check"><input type="checkbox" id="horAlarm" onchange="horChanged()"> Alert at event time</label>
         </div>
 
+        <div id="horSetBar"></div>
         <div id="horEntries"></div>
         <div id="horSleeps"></div>
 
@@ -758,6 +769,7 @@
                 <button class="export-btn hor-dl" id="horExportBtn" onclick="horExport('ics')" title="Recurring events for a calendar app; also carries the horarium settings">.ics calendar</button>
                 <button class="export-btn secondary hor-dl" onclick="horExport('csv')" title="One row per event and period, local times, for spreadsheets or printing">.csv schedule</button>
                 <button class="export-btn secondary hor-dl" onclick="horExport('json')" title="Horarium settings plus the computed schedule">.json</button>
+                <label class="export-check" id="horAllWrap" style="display:none"><input type="checkbox" id="horAllSets"> Export every schedule (one file each)</label>
                 <span class="export-status" id="horEstimate"></span>
             </div>
             <span class="export-title">Import</span>
@@ -1646,6 +1658,13 @@
     }
 
     let horEntries = [];
+    // Schedules: named alternatives (e.g. "Morning Mass" / "Noon Mass"). An event or sleep block with no
+    // schedule tags is shared by every schedule. With no schedules defined everything applies together.
+    const HOR_SETMAX = 8;
+    let horSets = [], horActiveSet = '';
+    const horInSet = (x, id) => !id || !x.sets || !x.sets.length || x.sets.includes(id);
+    const horEs = id => horEntries.filter(e => horInSet(e, id));
+    const horSs = id => horSleeps.filter(s => horInSet(s, id));
     let horReady = false, horBusy = false, horToken = 0, horTimer = null;
     const horSunCache = new Map();
     const horOffCache = new Map();
@@ -1740,7 +1759,9 @@
     };
 
     function horNewEntry(p) {
-        return Object.assign({ id: horNewId(), title: '', anchor: 'day0', clock: '06:00', off: 0, unit: 'min', link: '', rel: 'beforeStart', dur: 30, required: true, lead: 0, skipAsleep: false, days: [0, 1, 2, 3, 4, 5, 6] }, p || {});
+        const o = Object.assign({ id: horNewId(), title: '', anchor: 'day0', clock: '06:00', off: 0, unit: 'min', link: '', rel: 'beforeStart', dur: 30, required: true, lead: 0, skipAsleep: false, days: [0, 1, 2, 3, 4, 5, 6], sets: [] }, p || {});
+        o.sets = Array.isArray(o.sets) ? o.sets.slice() : [];
+        return o;
     }
 
     function horOffsetText(e) {
@@ -1752,7 +1773,7 @@
     function horSave() {
         try {
             localStorage.setItem(HOR_STORE, JSON.stringify({
-                entries: horEntries, sleeps: horSleeps,
+                entries: horEntries, sleeps: horSleeps, sets: horSets, activeSet: horActiveSet,
                 drift: document.getElementById('horDrift').value,
                 grouping: document.getElementById('horGrouping').value,
                 years: document.getElementById('horYears').value,
@@ -1769,6 +1790,8 @@
         if (saved && Array.isArray(saved.entries)) {
             horEntries = saved.entries.map(horNewEntry);
             horSleeps = Array.isArray(saved.sleeps) ? saved.sleeps.map(horNewSleep) : [];
+            horSets = Array.isArray(saved.sets) ? saved.sets.filter(s => s && s.id && s.name).slice(0, HOR_SETMAX).map(s => ({ id: String(s.id), name: String(s.name).slice(0, 40) })) : [];
+            horActiveSet = horSets.some(s => s.id === saved.activeSet) ? saved.activeSet : (horSets[0] ? horSets[0].id : '');
             if (saved.drift) document.getElementById('horDrift').value = saved.drift;
             if (saved.grouping) document.getElementById('horGrouping').value = saved.grouping;
             if (saved.years) document.getElementById('horYears').value = saved.years;
@@ -1803,9 +1826,10 @@
                    <option value="min"${e.unit === 'min' ? ' selected' : ''}>minutes</option>
                    <option value="hr"${e.unit === 'hr' ? ' selected' : ''}>unequal hours</option></select></label>`;
         }
-        const linkWarn = linked && !horLinkOk(e) ? '<p class="export-note" style="color:#f87171">Choose an event to link to (a link cannot loop back to itself).</p>' : '';
+        const linkWarn = linked && !horLinkOk(e) ? '<p class="export-note" style="color:#f87171">Choose an event to link to (a link cannot loop back to itself).</p>'
+            : (linked && !horLinkSetOk(e) ? '<p class="export-note" style="color:#f87171">The linked event is not in every schedule this event is in.</p>' : '');
         const chips = HOR_CHIP.map((c, d) => `<button type="button" class="hor-chip${e.days.includes(d) ? ' on' : ''}" onclick="horToggleDay(${i},${d})">${c}</button>`).join('');
-        return `<div class="hor-card">
+        return `<div class="hor-card${horInSet(e, horActiveSet) ? '' : ' hor-dim'}">
             <div class="export-row">
                 <input type="text" class="hor-title" value="${horAttr(e.title)}" placeholder="Event name" oninput="horSet(${i},'title',this.value)" onchange="horRender()">
                 <button type="button" class="hor-x" title="Remove" onclick="horDel(${i})">\u00d7</button>
@@ -1817,6 +1841,7 @@
             </div>
             ${linkWarn}
             <div class="hor-days">${chips}</div>
+            ${horSetChipsHTML('e', e, i)}
             <details class="hor-more"><summary>Sleep rules</summary>
                 <div class="export-row">
                     <label class="export-check" title="Counted for the wake-up time whatever time of day it falls. Untick for night events that should not set it."><input type="checkbox" ${e.required === false ? '' : 'checked'} onchange="horSet(${i},'required',this.checked)"> Wake up for this event</label>
@@ -1828,7 +1853,80 @@
         </div>`;
     }
 
+    // ---------- schedules ----------
+    function horSetChipsHTML(kind, x, i) {
+        if (!horSets.length) return '';
+        return `<div class="hor-sets"><span class="export-field">Used in</span>` +
+            `<button type="button" class="hor-tab${x.sets.length ? '' : ' on'}" onclick="horToggleSet('${kind}',${i},'')" title="Shared: appears in every schedule">All</button>` +
+            horSets.map(s => `<button type="button" class="hor-tab${x.sets.includes(s.id) ? ' on' : ''}" onclick="horToggleSet('${kind}',${i},'${s.id}')">${horAttr(s.name)}</button>`).join('') + '</div>';
+    }
+    function horToggleSet(kind, i, id) {
+        const x = (kind === 'e' ? horEntries : horSleeps)[i];
+        if (!id) x.sets = [];
+        else {
+            const at = x.sets.indexOf(id);
+            if (at >= 0) x.sets.splice(at, 1); else x.sets.push(id);
+            if (x.sets.length >= horSets.length) x.sets = [];
+        }
+        horRender();
+    }
+    function horRenderSetBar() {
+        const el = document.getElementById('horSetBar');
+        if (!el) return;
+        const all = document.getElementById('horAllWrap');
+        if (all) all.style.display = horSets.length > 1 ? '' : 'none';
+        if (!horSets.length) {
+            el.innerHTML = `<div class="hor-box"><span class="export-title">Schedules</span>
+                <p class="export-note">Everything applies together. Add schedules to keep alternatives apart (for example Mass in the morning on some days and at noon on others). Each event is tagged with the schedules it belongs to; the preview, checks, sleep times and export then work on one schedule at a time.</p>
+                <div class="export-row"><button type="button" class="export-btn secondary" onclick="horAddSet()">+ Add schedules</button></div></div>`;
+            return;
+        }
+        const cur = horSets.find(s => s.id === horActiveSet) || horSets[0];
+        const tabs = horSets.map(s => `<button type="button" class="hor-tab${s.id === cur.id ? ' on' : ''}" onclick="horPickSet('${s.id}')">${horAttr(s.name)}</button>`).join('');
+        el.innerHTML = `<div class="hor-box"><span class="export-title">Schedules</span>
+            <div class="hor-sets">${tabs}</div>
+            <div class="export-row">
+                <label class="export-field">Name<input type="text" class="date-input" maxlength="40" value="${horAttr(cur.name)}" onchange="horRenameSet(this.value)"></label>
+                ${horSets.length < HOR_SETMAX ? '<button type="button" class="export-btn secondary" onclick="horAddSet()">+ Add schedule</button>' : ''}
+                <button type="button" class="export-btn secondary" onclick="horDelSet()">Delete this schedule</button>
+            </div>
+            <p class="export-note">Showing \u201c${horAttr(cur.name)}\u201d. Events tagged All appear in every schedule; the others only where tagged. Dimmed cards are not in this schedule.</p></div>`;
+    }
+    function horAddSet() {
+        if (!horSets.length) {
+            horSets = [{ id: horNewId(), name: 'Option A' }, { id: horNewId(), name: 'Option B' }];
+        } else if (horSets.length < HOR_SETMAX) {
+            let n = horSets.length;
+            while (horSets.some(s => s.name === 'Option ' + String.fromCharCode(65 + n))) n++;
+            horSets.push({ id: horNewId(), name: 'Option ' + String.fromCharCode(65 + n) });
+        } else return;
+        horActiveSet = horSets[horSets.length - (horSets.length === 2 && horActiveSet === '' ? 2 : 1)].id;
+        horRender();
+    }
+    function horPickSet(id) { horActiveSet = id; horRender(); }
+    function horRenameSet(v) {
+        const cur = horSets.find(s => s.id === horActiveSet);
+        if (cur) cur.name = String(v).trim().slice(0, 40) || cur.name;
+        horRender();
+    }
+    function horDelSet() {
+        const id = horActiveSet;
+        if (!horSets.some(s => s.id === id)) return;
+        const only = x => x.sets.length === 1 && x.sets[0] === id;
+        const nE = horEntries.filter(only).length, nS = horSleeps.filter(only).length;
+        if ((nE || nS) && !confirm(`${nE} event${nE === 1 ? '' : 's'} and ${nS} sleep block${nS === 1 ? '' : 's'} belong only to this schedule and will be removed. Continue?`)) return;
+        const gone = new Set(horEntries.filter(only).map(e => e.id));
+        horEntries = horEntries.filter(e => !only(e));
+        horSleeps = horSleeps.filter(s => !only(s));
+        horEntries.forEach(e => { e.sets = e.sets.filter(x => x !== id); if (gone.has(e.link)) e.link = ''; });
+        horSleeps.forEach(s => { s.sets = s.sets.filter(x => x !== id); if (gone.has(s.wakeEvent)) s.wakeEvent = ''; });
+        horSets = horSets.filter(s => s.id !== id);
+        horActiveSet = horSets[0] ? horSets[0].id : '';
+        horRender();
+    }
+
     function horRender() {
+        horRenderSetBar();
         document.getElementById('horEntries').innerHTML = horEntries.length
             ? horEntries.map(horEntryHTML).join('')
             : '<p class="export-note">No events. Add one, or load the Liturgy of the Hours.</p>';
@@ -1849,7 +1947,7 @@
     function horAdd() { horEntries.push(horNewEntry({ title: 'New event' })); horRender(); }
     function horDel(i) { const id = horEntries[i].id; horEntries.splice(i, 1); horEntries.forEach(e => { if (e.link === id) e.link = ''; }); horSleeps.forEach(s => { if (s.wakeEvent === id) s.wakeEvent = ''; }); horRender(); }
     function horLoadPreset() { horPresetEntries().forEach(e => horEntries.push(e)); horRender(); }
-    function horClear() { horEntries = []; horSleeps = []; horRender(); }
+    function horClear() { horEntries = []; horSleeps = []; horSets = []; horActiveSet = ''; horRender(); }
 
     function horChanged() {
         if (!horReady) return;
@@ -1877,7 +1975,8 @@
             years: parseInt(document.getElementById('horYears').value, 10) || 1,
             step: parseInt(document.getElementById('horStep').value, 10) || 5,
             alarm: document.getElementById('horAlarm').checked,
-            maxDrift: Math.min(120, Math.max(5, parseInt(document.getElementById('horDrift').value, 10) || 15))
+            maxDrift: Math.min(120, Math.max(5, parseInt(document.getElementById('horDrift').value, 10) || 15)),
+            setId: horSets.some(s => s.id === horActiveSet) ? horActiveSet : (horSets[0] ? horSets[0].id : '')
         };
         const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(document.getElementById('horStart').value);
         if (!m) return null;
@@ -1943,7 +2042,7 @@
     // Wall-clock "midnight" of a day: UTC midnight shifted by that day's (noon) UTC offset. Times measured from here
     // are wall-clock times of day, also on the 23 h / 25 h days when daylight saving changes.
     function horMidOf(day, cfg) { return day * HOR_DAY - horOffMin(day, cfg) * 60000; }
-    function horById() { const m = new Map(); horEntries.forEach(e => m.set(e.id, e)); return m; }
+    function horById(setId) { const m = new Map(); horEntries.forEach(e => { if (horInSet(e, setId)) m.set(e.id, e); }); return m; }
 
     // true when the event's time depends on the sun somewhere along its link chain
     function horIsSolar(e, byId, seen) {
@@ -1966,6 +2065,17 @@
             if (!cur) return false;
         }
         return true;
+    }
+    // a linked event must exist in every schedule the dependent event is in
+    function horLinkSetOk(e) {
+        if (!horSets.length) return true;
+        const byId = horById();
+        return horSets.every(s => {
+            if (!horInSet(e, s.id)) return true;
+            let cur = e, n = 0;
+            while (cur && cur.anchor === 'link' && n++ < 50) { cur = byId.get(cur.link); if (cur && !horInSet(cur, s.id)) return false; }
+            return true;
+        });
     }
     // Start instant (UTC ms) of an event on a given local day, resolving links recursively
     function horStartMs(e, day, cfg, byId, stack) {
@@ -2086,9 +2196,9 @@
     // some day, then start a new period (never shorter than 7 days).
     const horSegCache = new Map();
     async function horAdaptiveSegments(startDay, endDay, cfg) {
-        const byId = horById();
-        const tracked = horEntries.filter(e => e.days.length && horIsSolar(e, byId))
-            .concat(horSleeps.filter(s => s.days.length && s.bedMode === 'anchor').map(horBedTemp));
+        const byId = horById(cfg.setId);
+        const tracked = horEs(cfg.setId).filter(e => e.days.length && horIsSolar(e, byId))
+            .concat(horSs(cfg.setId).filter(s => s.days.length && s.bedMode === 'anchor').map(horBedTemp));
         const sig = tracked.map(e => [e.id, e.anchor, e.off, e.unit, e.link, e.rel, e.dur, e.clock].join('~')).join('|');
         const key = [cfg.cacheKey, startDay, endDay, cfg.maxDrift, sig].join('#');
         let res = horSegCache.get(key);
@@ -2136,7 +2246,7 @@
 
     // Mean time-of-day (minutes after local midnight of the occurrence's own date) per entry over a segment
     async function horMeans(entries, seg, cfg, tick) {
-        const byId = horById();
+        const byId = horById(cfg.setId);
         const solar = entries.map(e => horIsSolar(e, byId));
         const anySolar = solar.some(Boolean);
         const vals = entries.map(() => []);
@@ -2175,10 +2285,14 @@
     let horSleeps = [];
 
     function horNewSleep(p) {
-        return Object.assign({
-            id: horNewId(), title: 'Sleep', need: 8, wakeMode: 'auto', wakeEvent: '', wakeClock: '06:00', buffer: 15, dayStart: '03:00',
-            bedMode: 'calc', bedClock: '22:00', bedAnchor: 'night0', bedOff: 0, bedUnit: 'min', after: 'limit', days: [0, 1, 2, 3, 4, 5, 6]
+        const o = Object.assign({
+            id: horNewId(), title: 'Sleep', need: 8, flex: false, needMin: 7.5, needMax: 8.5,
+            wakeMode: 'auto', wakeEvent: '', wakeClock: '06:00', buffer: 15,
+            ebed: '', lbed: '', ewake: '', lwake: '',
+            bedMode: 'calc', bedClock: '22:00', bedAnchor: 'night0', bedOff: 0, bedUnit: 'min', after: 'limit', days: [0, 1, 2, 3, 4, 5, 6], sets: []
         }, p || {});
+        o.sets = Array.isArray(o.sets) ? o.sets.slice() : [];
+        return o;
     }
     const horHM = s => { const m = /^(\d{1,2}):(\d{2})$/.exec(s || ''); return m ? (+m[1]) * 60 + (+m[2]) : 0; };
     const horBedTemp = sl => ({ id: 'bed-' + sl.id, anchor: sl.bedAnchor, off: sl.bedOff, unit: sl.bedUnit, clock: '00:00', link: '', dur: 0, days: [] });
@@ -2196,51 +2310,91 @@
         return false;
     }
 
+    // Daylight length (minutes) from latitude and date (standard declination formula, good to a few minutes)
+    function horDaylightMin(day, lat, declDeg) {
+        if (declDeg === undefined) {
+            const y = new Date(day * HOR_DAY).getUTCFullYear();
+            const doy = day - Date.UTC(y, 0, 0) / HOR_DAY;
+            declDeg = 23.44 * Math.sin(2 * Math.PI * (284 + doy) / 365);
+        }
+        const phi = lat * Math.PI / 180, dl = declDeg * Math.PI / 180;
+        const c = Math.max(-1, Math.min(1, -Math.tan(phi) * Math.tan(dl)));
+        return 1440 * Math.acos(c) / Math.PI;
+    }
+    // 0 = the shortest days of the year at this latitude, 1 = the longest; mean over a period
+    function horDaylightFrac(seg, cfg) {
+        const a = horDaylightMin(0, cfg.lat, 23.44), b = horDaylightMin(0, cfg.lat, -23.44);
+        const lo = Math.min(a, b), hi = Math.max(a, b);
+        if (hi - lo < 1) return 0.5;
+        let sum = 0, n = 0;
+        for (let d = seg.start; d <= seg.end; d++) { sum += (horDaylightMin(d, cfg.lat) - lo) / (hi - lo); n++; }
+        return Math.min(1, Math.max(0, sum / n));
+    }
+    // Sleep needed (minutes) in a period: fixed, or between "most" (shortest days) and "fewest" (longest days)
+    function horSleepNeed(sl, seg, cfg) {
+        if (!sl.flex || !seg) return Math.round(sl.need * 60);
+        const lo = Math.min(sl.needMin, sl.needMax) * 60, hi = Math.max(sl.needMin, sl.needMax) * 60;
+        return Math.round((hi - (hi - lo) * horDaylightFrac(seg, cfg)) / cfg.step) * cfg.step;
+    }
+
     // valById: Map(entry id -> {t, dev}) for the period; bedVal: {t} for an anchored bedtime
-    function horSolveSleep(sl, valById, bedVal, cfg) {
-        const step = cfg.step, need = Math.round(sl.need * 60);
+    function horSolveSleep(sl, valById, bedVal, cfg, seg) {
+        const step = cfg.step, need = horSleepNeed(sl, seg, cfg);
+        const lim = k => { const m = /^(\d{1,2}):(\d{2})$/.exec(sl[k] || ''); return m ? (+m[1]) * 60 + (+m[2]) : null; };
+        const eve = c => c === null ? null : (c >= 720 ? c - 1440 : c);   // 12:00 or later = the evening before
+        const ew = lim('ewake'), lw = lim('lwake'), eb = eve(lim('ebed')), lb = eve(lim('lbed'));
+        const notes = [];
         let W = null, binding = '';
         if (sl.wakeMode === 'clock') {
             W = horHM(sl.wakeClock); binding = 'the chosen wake time';
         } else if (sl.wakeMode === 'event') {
-            const e = horById().get(sl.wakeEvent), v = e ? valById.get(e.id) : null;
+            const e = horById(cfg.setId).get(sl.wakeEvent), v = e ? valById.get(e.id) : null;
             if (v) { W = Math.round(v.t / step) * step - (e.lead || 0) - sl.buffer; binding = e.title || '(untitled)'; }
         } else {
             let best = null;
-            for (const e of horEntries) {
+            for (const e of horEs(cfg.setId)) {
                 if (e.required === false || !e.days.some(d => sl.days.includes(d))) continue;
                 const v = valById.get(e.id);
-                if (!v || v.t < 0 || v.t >= 1440) continue; // the per-event "Wake up for this event" flag decides, not the time of day
-                const s = Math.round(v.t / step) * step - (e.lead || 0); // the calendar entry is exported at this time
+                if (!v || v.t < 0 || v.t >= 1440) continue;   // the per-event "Wake up for this event" flag decides, not the time of day
+                const s = Math.round(v.t / step) * step - (e.lead || 0);   // the calendar entry is exported at this time
                 if (best === null || s < best.s) best = { s, e };
             }
             if (best) { W = best.s - sl.buffer; binding = best.e.title || '(untitled)'; }
         }
         const fl = x => Math.floor(x / step + 1e-9) * step;
+        const clampWake = w => {
+            if (ew !== null && w < ew) { w = ew; notes.push(`held to the earliest wake-up (${horFmtPlain(ew)})`); }
+            if (lw !== null && w > lw) { w = lw; notes.push(`held to the latest wake-up (${horFmtPlain(lw)})`); }
+            return w;
+        };
+        const clampBed = b => {
+            if (eb !== null && b < eb) { b = eb; notes.push(`held to the earliest bedtime (${horFmtPlain(eb)})`); }
+            if (lb !== null && b > lb) { b = lb; notes.push(`held to the latest bedtime (${horFmtPlain(lb)})`); }
+            return b;
+        };
         let bed, wake;
         if (sl.bedMode === 'calc') {
             if (W === null) return { error: sl.wakeMode === 'event' ? 'The chosen event has no time in this period.' : 'No required event to wake for.' };
-            wake = fl(W); bed = fl(wake - need);
+            wake = clampWake(fl(W)); bed = clampBed(fl(wake - need));
         } else {
-            if (sl.bedMode === 'clock') { const c = horHM(sl.bedClock); bed = c >= 720 ? c - 1440 : c; }
-            else { if (!bedVal) return { error: 'The bedtime anchor has no time in this period.' }; bed = bedVal.t - 1440; }
-            bed = Math.round(bed / step) * step;
-            if (sl.after === 'need') wake = bed + need;
-            else { if (W === null) return { error: 'No wake-by limit to compare against.' }; wake = fl(W); }
+            if (sl.bedMode === 'clock') { const c = horHM(sl.bedClock); bed = c >= 720 ? c - 1440 : c; bed = Math.round(bed / step) * step; }
+            else { if (!bedVal) return { error: 'The bedtime anchor has no time in this period.' }; bed = clampBed(Math.round((bedVal.t - 1440) / step) * step); }
+            if (sl.after === 'need') wake = clampWake(bed + need);
+            else { if (W === null) return { error: 'No wake-by limit to compare against.' }; wake = clampWake(fl(W)); }
         }
-        return { bed, wake, len: wake - bed, W, binding, need, shortBy: need - (wake - bed), lateBy: W === null ? 0 : wake - W };
+        return { bed, wake, len: wake - bed, W, binding, need, step, notes, shortBy: need - (wake - bed), lateBy: W === null ? 0 : wake - W };
     }
 
     function horSleepStatus(res, sl) {
         if (res.error) return { level: 'bad', text: res.error };
         const bits = [horLen(res.len) + ' sleep'];
         let level = 'ok';
+        if (sl.flex) bits.push(`needs ${horLen(res.need)} in this period`);
         if (res.shortBy > 0.5) { level = 'bad'; bits.push(`${horLen(res.shortBy)} short of the ${horLen(res.need)} needed`); }
-        else if (sl.bedMode !== 'calc' && sl.after === 'limit' && -res.shortBy >= 1) bits.push(`${horLen(-res.shortBy)} more than needed`);
-        if (sl.bedMode !== 'calc' && sl.after === 'need' && res.W !== null) {
-            if (res.lateBy > 0.5) { level = 'bad'; bits.push(`wakes ${horLen(res.lateBy)} after the latest allowed time`); }
-            else bits.push(`${horLen(-res.lateBy)} to spare`);
-        }
+        else if (-res.shortBy >= (res.step || 5) + 0.5) bits.push(`${horLen(-res.shortBy)} more than needed`);
+        if (res.W !== null && res.lateBy > 0.5) { level = 'bad'; bits.push(`wakes ${horLen(res.lateBy)} after the latest allowed time`); }
+        else if (sl.bedMode !== 'calc' && sl.after === 'need' && res.W !== null) bits.push(`${horLen(-res.lateBy)} to spare`);
+        (res.notes || []).forEach(n => { if (!bits.includes(n)) bits.push(n); });
         if (res.binding) bits.push(`wake-by set by ${res.binding}`);
         return { level, text: bits.join(' \u00b7 ') };
     }
@@ -2251,7 +2405,7 @@
         const act = sleepRes.filter(x => !x.res.error && x.sl.days.length);
         sleepRes.forEach(x => { if (x.st.level === 'bad') out.push(`${label}: ${x.sl.title || 'Sleep'} \u2013 ${x.st.text}`); });
         const items = [];
-        for (const e of horEntries) {
+        for (const e of horEs(cfg.setId)) {
             if (!e.days.length) continue;
             const v = valById.get(e.id);
             if (!v) continue;
@@ -2301,18 +2455,31 @@
             opt('limit', 'wake as late as allowed', s.after) + opt('need', 'sleep exactly the hours needed', s.after) + '</select></label>';
 
         const chips = HOR_CHIP.map((c, d) => `<button type="button" class="hor-chip${s.days.includes(d) ? ' on' : ''}" onclick="horSleepToggleDay(${i},${d})">${c}</button>`).join('');
-        return `<div class="hor-card hor-sleep">
+        const hrs = (k, label) => `<label class="export-field">${label}<input type="number" min="1" max="16" step="0.25" class="date-input hor-num" value="${s[k]}" oninput="horSleepSet(${i},'${k}',Math.min(16,Math.max(1,parseFloat(this.value)||8)))"></label>`;
+        const needHTML = s.flex
+            ? hrs('needMin', 'Fewest hours (longest days)') + hrs('needMax', 'Most hours (shortest days)')
+            : `<label class="export-field">Sleep needed (hours)<input type="number" min="1" max="16" step="0.25" class="date-input hor-num" value="${s.need}" oninput="horSleepSet(${i},'need',Math.min(16,Math.max(1,parseFloat(this.value)||8)))"></label>`;
+        const limField = (k, label, tip) => `<label class="export-field" title="${tip}">${label}<span class="hor-lim"><input type="time" class="date-input" value="${horAttr(s[k] || '')}" onchange="horSleepSet(${i},'${k}',this.value,true)"><button type="button" class="hor-clr" title="No limit" onclick="horSleepSet(${i},'${k}','',true)">\u00d7</button></span></label>`;
+        const limits = `<details class="hor-more"${['ebed', 'lbed', 'ewake', 'lwake'].some(k => s[k]) ? ' open' : ''}><summary>Limits (optional)</summary><div class="export-row">` +
+            limField('ebed', 'Earliest bedtime', 'Bedtime is never earlier than this. Sleep gets shorter instead, and is flagged if it falls short of the hours needed.') +
+            limField('lbed', 'Latest bedtime', 'Bedtime is never later than this. Wake-up is kept as late as allowed, so sleep may run longer than needed.') +
+            limField('ewake', 'Earliest wake-up', 'Wake-up is never earlier than this. A required event before it is flagged.') +
+            limField('lwake', 'Latest wake-up', 'Wake-up is never later than this, even if the first event is later.') + '</div></details>';
+        return `<div class="hor-card hor-sleep${horInSet(s, horActiveSet) ? '' : ' hor-dim'}">
             <div class="export-row">
                 <input type="text" class="hor-title" value="${horAttr(s.title)}" placeholder="Sleep" oninput="horSleepSet(${i},'title',this.value)">
                 <button type="button" class="hor-x" title="Remove" onclick="horDelSleep(${i})">\u00d7</button>
             </div>
             <div class="export-row">
-                <label class="export-field">Sleep needed (hours)<input type="number" min="1" max="16" step="0.25" class="date-input hor-num" value="${s.need}" oninput="horSleepSet(${i},'need',Math.min(16,Math.max(1,parseFloat(this.value)||8)))"></label>
+                ${needHTML}
                 ${wake}
             </div>
+            <label class="export-check" title="Sleep needed moves between the two values with the length of the day in each period: most in winter, fewest in summer (reversed in the southern hemisphere)."><input type="checkbox" ${s.flex ? 'checked' : ''} onchange="horSleepFlex(${i},this.checked)"> Vary with the seasons</label>
             <div class="export-row">${bed}</div>
+            ${limits}
             <div class="export-field">Applies to mornings on</div>
             <div class="hor-days">${chips}</div>
+            ${horSetChipsHTML('s', s, i)}
             <div class="export-status" id="horSum_${s.id}"></div>
         </div>`;
     }
@@ -2325,6 +2492,13 @@
         horSleeps[i][k] = v;
         if (rerender) { horRenderSleeps(); }
         horChanged();
+    }
+    function horSleepFlex(i, on) {
+        const s = horSleeps[i];
+        s.flex = on;
+        if (on) { s.needMin = Math.max(1, s.need - 0.5); s.needMax = Math.min(16, s.need + 0.5); }
+        else s.need = Math.round((s.needMin + s.needMax) * 2) / 4;
+        horRenderSleeps(); horChanged();
     }
     function horSleepToggleDay(i, d) {
         const a = horSleeps[i].days, at = a.indexOf(d);
@@ -2341,18 +2515,20 @@
         if (!box) return;
         const cfg = horConfig();
         if (!cfg) { box.innerHTML = '<p class="export-note">Waiting for a location and a valid start date.</p>'; return; }
-        if (!horEntries.length) { box.innerHTML = ''; return; }
+        const E = horEs(cfg.setId), S = horSs(cfg.setId);
+        if (!E.length) { box.innerHTML = horSets.length ? '<p class="export-note">No events in this schedule yet. Tag events with it (Used in) or add new ones.</p>' : ''; return; }
         const token = ++horToken;
         box.innerHTML = '<p class="export-note">Computing\u2026</p>';
         await horYield();
 
         const pend = Math.min(cfg.endDay, cfg.startDay + 366);
         const segs = await horSegs(cfg.startDay, pend, cfg, true);
+        if (token !== horToken) return;
         const today = horDayOf(Date.now(), cfg.tz);
         const cols = [{ head: 'Today', sub: 'exact', seg: { start: today, end: today } }].concat(
             segs.map(s => ({ head: s.label || s.abbr, sub: `${horFmtDay(s.start)} \u2013 ${horFmtDay(s.end)}`, seg: s })));
-        const bedTemps = horSleeps.filter(s => s.bedMode === 'anchor').map(horBedTemp);
-        const subjects = horEntries.concat(bedTemps);
+        const bedTemps = S.filter(s => s.bedMode === 'anchor').map(horBedTemp);
+        const subjects = E.concat(bedTemps);
         const colMeans = [], colSleep = [], checks = [];
         for (let ci = 0; ci < cols.length; ci++) {
             const m = await horMeans(subjects, cols[ci].seg, cfg, true);
@@ -2360,13 +2536,15 @@
             colMeans.push(m);
             const valById = new Map();
             subjects.forEach((e, k) => { if (m[k]) valById.set(e.id, m[k]); });
-            const sres = horSleeps.map(sl => { const res = horSolveSleep(sl, valById, valById.get('bed-' + sl.id), cfg); return { sl, res, st: horSleepStatus(res, sl) }; });
+            const sres = S.map(sl => { const res = horSolveSleep(sl, valById, valById.get('bed-' + sl.id), cfg, cols[ci].seg); return { sl, res, st: horSleepStatus(res, sl) }; });
             colSleep.push(sres);
             if (ci > 0) horChecks(valById, sres, cfg, cols[ci].head + ' (' + cols[ci].sub + ')').forEach(x => { if (!checks.includes(x)) checks.push(x); });
         }
-        let h = '<table class="hor-table"><thead><tr><th></th>' +
+        const cur = horSets.find(s => s.id === cfg.setId);
+        let h = cur ? `<p class="export-note">Schedule: <b>${horAttr(cur.name)}</b></p>` : '';
+        h += '<table class="hor-table"><thead><tr><th></th>' +
             cols.map(c => `<th>${horAttr(c.head)}<small>${horAttr(c.sub)}</small></th>`).join('') + '</tr></thead><tbody>';
-        horEntries.forEach((e, i) => {
+        E.forEach((e, i) => {
             h += `<tr><td class="hor-name">${horAttr(e.title || '(untitled)')}<small>${horAttr(horDescribe(e))}</small></td>` +
                 colMeans.map((m, ci) => {
                     if (m[i] == null) return '<td>\u2014</td>';
@@ -2374,7 +2552,7 @@
                     return `<td>${horFmtT(m[i].t, ci === 0 ? 1 : cfg.step)}${drift}</td>`;
                 }).join('') + '</tr>';
         });
-        horSleeps.forEach((sl, si) => {
+        S.forEach((sl, si) => {
             const nm = horAttr(sl.title || 'Sleep');
             const cell = fn => colSleep.map(c => c[si].res.error ? '<td>\u2014</td>' : `<td>${fn(c[si])}</td>`).join('');
             h += `<tr><td class="hor-name">${nm}: bedtime<small>${sl.bedMode === 'calc' ? 'wake-by minus sleep needed' : sl.bedMode === 'clock' ? 'clock time' : horAttr(horAnchorLabel(sl.bedAnchor))}</small></td>${cell(x => horFmtPlain(x.res.bed))}</tr>`;
@@ -2390,7 +2568,7 @@
         if (checks.length) {
             h += `<span class="export-title" style="color:#f87171">Check these (${checks.length})</span><ul class="hor-checks">` +
                 checks.slice(0, 15).map(x => `<li>${horAttr(x)}</li>`).join('') + (checks.length > 15 ? `<li>\u2026and ${checks.length - 15} more</li>` : '') + '</ul>';
-        } else if (horSleeps.length || horEntries.length > 1) {
+        } else if (S.length || E.length > 1) {
             h += '<p class="export-note">No overlaps, missing lead time or sleep problems found.</p>';
         }
         box.innerHTML = h;
@@ -2400,6 +2578,11 @@
             el.className = 'export-status' + (st.level === 'bad' ? ' hor-bad' : '');
             el.innerText = res.error ? st.text : `Today: bed ${horFmtPlain(res.bed)} \u2192 wake ${horFmtPlain(res.wake)} \u00b7 ${st.text}`;
         });
+        horSleeps.forEach(sl => {
+            if (S.includes(sl)) return;
+            const el = document.getElementById('horSum_' + sl.id);
+            if (el) { el.className = 'export-status'; el.innerText = 'Not used in the schedule being shown.'; }
+        });
     }
 
     async function horUpdateEstimate() {
@@ -2407,13 +2590,15 @@
         const cfg = horConfig();
         if (!el) return;
         if (!cfg) { el.innerText = ''; return; }
-        const byId = horById();
-        const nS = horEntries.filter(e => horIsSolar(e, byId)).length, nF = horEntries.length - nS;
-        const nZ = horSleeps.filter(s => s.days.length).length;
+        const E = horEs(cfg.setId), S = horSs(cfg.setId);
+        const byId = horById(cfg.setId);
+        const nS = E.filter(e => horIsSolar(e, byId)).length, nF = E.length - nS;
+        const nZ = S.filter(s => s.days.length).length;
         const segS = (await horSegs(cfg.startDay, cfg.endDay, cfg, true)).length;
         const total = (nS + nZ) * segS + nF * horSegments(cfg.startDay, cfg.endDay, cfg, false).length;
         const files = Math.max(1, Math.ceil(total / HOR_MAX_EVENTS_PER_FILE));
-        el.innerText = `\u2248 ${total.toLocaleString()} recurring events` + (files > 1 ? ` (${files} files)` : '');
+        const cur = horSets.find(s => s.id === cfg.setId);
+        el.innerText = `\u2248 ${total.toLocaleString()} recurring events` + (cur ? ` in \u201c${cur.name}\u201d` : '') + (files > 1 ? ` (${files} files)` : '');
     }
 
     // ---------- schedule (shared by .ics / .csv / .json) ----------
@@ -2426,10 +2611,11 @@
 
     // One row per (event x period). Times are minutes after local midnight of the row's own date.
     async function horBuildSchedule(cfg, status) {
-        const active = horEntries.filter(e => e.days.length > 0);
-        const sleeps = horSleeps.filter(s => s.days.length > 0);
+        const E = horEs(cfg.setId);
+        const active = E.filter(e => e.days.length > 0);
+        const sleeps = horSs(cfg.setId).filter(s => s.days.length > 0);
         const hasSleep = sleeps.length > 0;
-        const byId = horById();
+        const byId = horById(cfg.setId);
         // events that may be dropped because they fall in a sleep window need per-period (not clock-only) handling
         const solarLike = e => horIsSolar(e, byId) || (hasSleep && e.skipAsleep);
         const solarEntries = active.filter(solarLike);
@@ -2454,11 +2640,11 @@
         for (let i = 0; i < segsS.length; i++) {
             const seg = segsS[i];
             status.innerText = `Averaging daily times\u2026 ${Math.round(100 * i / segsS.length)}%`;
-            const subjects = hasSleep ? horEntries.concat(bedTemps) : solarEntries;
+            const subjects = hasSleep ? E.concat(bedTemps) : solarEntries;
             const means = await horMeans(subjects, seg, cfg, true);
             const valById = new Map();
             subjects.forEach((e, k) => { if (means[k]) valById.set(e.id, means[k]); });
-            const sres = sleeps.map(sl => ({ sl, res: horSolveSleep(sl, valById, valById.get('bed-' + sl.id), cfg) }));
+            const sres = sleeps.map(sl => ({ sl, res: horSolveSleep(sl, valById, valById.get('bed-' + sl.id), cfg, seg) }));
             const asleep = (e, v) => sres.some(({ sl, res }) => !res.error && e.days.some(d => sl.days.includes(d)) && horInWindow(v.t, res.bed, res.wake));
 
             solarEntries.forEach(e => {
@@ -2489,7 +2675,7 @@
     }
 
     // ---------- configuration snapshot (location-independent) ----------
-    function horSnapshot() {
+    function horSnapshot(activeId) {
         return {
             format: 'sett-horarium', version: 1,
             settings: {
@@ -2499,9 +2685,11 @@
                 alarm: document.getElementById('horAlarm').checked,
                 maxDrift: parseInt(document.getElementById('horDrift').value, 10) || 15
             },
+            sets: horSets.map(s => ({ id: s.id, name: s.name })),
+            activeSet: activeId === undefined ? horActiveSet : activeId,
             entries: horEntries.map(e => ({ id: e.id, title: e.title, anchor: e.anchor, clock: e.clock, off: e.off, unit: e.unit,
-                link: e.link, rel: e.rel, dur: e.dur, required: e.required !== false, lead: e.lead || 0, skipAsleep: !!e.skipAsleep, days: e.days.slice() })),
-            sleeps: horSleeps.map(s => Object.assign({}, s, { days: s.days.slice() }))
+                link: e.link, rel: e.rel, dur: e.dur, required: e.required !== false, lead: e.lead || 0, skipAsleep: !!e.skipAsleep, days: e.days.slice(), sets: e.sets.slice() })),
+            sleeps: horSleeps.map(s => Object.assign({}, s, { days: s.days.slice(), sets: s.sets.slice() }))
         };
     }
     const horB64 = s => btoa(unescape(encodeURIComponent(s)));
@@ -2564,47 +2752,60 @@
         const cfg = horConfig();
         const status = document.getElementById('horStatus');
         if (!cfg) { status.innerText = 'Location or start date not ready.'; return; }
-        if (!horEntries.some(e => e.days.length > 0)) { status.innerText = 'Add at least one event with at least one weekday selected.'; return; }
+        const allSets = horSets.length > 1 && document.getElementById('horAllSets').checked;
+        const targets = !horSets.length ? [{ id: '', name: '' }] : allSets ? horSets.slice() : [horSets.find(s => s.id === cfg.setId) || horSets[0]];
+        if (!targets.some(t => horEs(t.id).some(e => e.days.length > 0))) { status.innerText = 'Add at least one event with at least one weekday selected.'; return; }
 
         horBusy = true;
         const btns = document.querySelectorAll('.hor-dl');
         btns.forEach(b => b.disabled = true);
         try {
             const city = localStorage.getItem('unequalClockCity') || document.getElementById('cityInput').value || 'Current location';
-            const { rows, skipped, dropped } = await horBuildSchedule(cfg, status);
             const slug = city.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'location';
-            const base = `horarium_${slug}_${document.getElementById('horStart').value}_${cfg.years}y`;
-            const note = (skipped ? ` (${skipped} skipped: no computable time, e.g. polar day/night, a missing or looping link, or a sleep block with nothing to wake for)` : '') +
-                (dropped ? ` (${dropped} left out because they fall during sleep)` : '');
+            const msgs = [];
+            let first = true;
+            for (const t of targets) {
+                const c2 = Object.assign({}, cfg, { setId: t.id });
+                const label = t.name ? `\u201c${t.name}\u201d: ` : '';
+                if (!horEs(t.id).some(e => e.days.length > 0)) { msgs.push(`${label}no events, skipped.`); continue; }
+                const { rows, skipped, dropped } = await horBuildSchedule(c2, status);
+                const tslug = t.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
+                const base = `horarium_${slug}${tslug ? '_' + tslug : ''}_${document.getElementById('horStart').value}_${cfg.years}y`;
+                const note = (skipped ? ` (${skipped} skipped: no computable time, e.g. polar day/night, a missing or looping link, or a sleep block with nothing to wake for)` : '') +
+                    (dropped ? ` (${dropped} left out because they fall during sleep)` : '');
+                if (!first) await new Promise(r => setTimeout(r, 700));
+                first = false;
 
-            if (kind === 'csv') {
-                horDownload(base + '.csv', horCsvText(rows), 'text/csv;charset=utf-8');
-                status.innerText = `Exported ${rows.length.toLocaleString()} rows \u2192 ${base}.csv${note}`;
-            } else if (kind === 'json') {
-                const doc = Object.assign(horSnapshot(), {
-                    exportedFor: { city, lat: cfg.lat, lon: cfg.lon, timeZone: cfg.tz, start: document.getElementById('horStart').value, years: cfg.years },
-                    schedule: horScheduleRows(rows)
-                });
-                horDownload(base + '.json', JSON.stringify(doc, null, 2), 'application/json');
-                status.innerText = `Exported configuration and ${rows.length.toLocaleString()} schedule rows \u2192 ${base}.json${note}`;
-            } else {
-                const tag = `${cfg.lat.toFixed(3)}_${cfg.lon.toFixed(3)}`;
-                const stampNow = icsStamp(Date.now());
-                const blocks = rows.map(r => horIcsEventText(r, cfg, tag, stampNow));
-                const header = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Signa et Tempora Clock//Horarium//EN', 'CALSCALE:GREGORIAN',
-                    icsFold('X-WR-CALNAME:' + icsEscape(`Horarium - ${city}`)), 'X-WR-TIMEZONE:' + cfg.tz,
-                    icsFold('X-SETT-HORARIUM:' + horB64(JSON.stringify(horSnapshot())))].join('\r\n') + '\r\n';
-                const parts = [];
-                for (let i = 0; i < blocks.length; i += HOR_MAX_EVENTS_PER_FILE) parts.push(blocks.slice(i, i + HOR_MAX_EVENTS_PER_FILE));
-                const names = [];
-                for (let i = 0; i < parts.length; i++) {
-                    const fname = base + (parts.length > 1 ? `_part${i + 1}of${parts.length}` : '') + '.ics';
-                    names.push(fname);
-                    horDownload(fname, header + parts[i].join('') + 'END:VCALENDAR\r\n', 'text/calendar;charset=utf-8');
-                    if (i < parts.length - 1) await new Promise(r => setTimeout(r, 700));
+                if (kind === 'csv') {
+                    horDownload(base + '.csv', horCsvText(rows), 'text/csv;charset=utf-8');
+                    msgs.push(`${label}exported ${rows.length.toLocaleString()} rows \u2192 ${base}.csv${note}`);
+                } else if (kind === 'json') {
+                    const doc = Object.assign(horSnapshot(t.id), {
+                        exportedFor: { city, lat: cfg.lat, lon: cfg.lon, timeZone: cfg.tz, start: document.getElementById('horStart').value, years: cfg.years, schedule: t.name },
+                        schedule: horScheduleRows(rows)
+                    });
+                    horDownload(base + '.json', JSON.stringify(doc, null, 2), 'application/json');
+                    msgs.push(`${label}exported configuration and ${rows.length.toLocaleString()} schedule rows \u2192 ${base}.json${note}`);
+                } else {
+                    const tag = `${cfg.lat.toFixed(3)}_${cfg.lon.toFixed(3)}` + (t.id ? '_' + t.id : '');
+                    const stampNow = icsStamp(Date.now());
+                    const blocks = rows.map(r => horIcsEventText(r, c2, tag, stampNow));
+                    const header = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Signa et Tempora Clock//Horarium//EN', 'CALSCALE:GREGORIAN',
+                        icsFold('X-WR-CALNAME:' + icsEscape(`Horarium - ${city}${t.name ? ' - ' + t.name : ''}`)), 'X-WR-TIMEZONE:' + cfg.tz,
+                        icsFold('X-SETT-HORARIUM:' + horB64(JSON.stringify(horSnapshot(t.id))))].join('\r\n') + '\r\n';
+                    const parts = [];
+                    for (let i = 0; i < blocks.length; i += HOR_MAX_EVENTS_PER_FILE) parts.push(blocks.slice(i, i + HOR_MAX_EVENTS_PER_FILE));
+                    const names = [];
+                    for (let i = 0; i < parts.length; i++) {
+                        const fname = base + (parts.length > 1 ? `_part${i + 1}of${parts.length}` : '') + '.ics';
+                        names.push(fname);
+                        horDownload(fname, header + parts[i].join('') + 'END:VCALENDAR\r\n', 'text/calendar;charset=utf-8');
+                        if (i < parts.length - 1) await new Promise(r => setTimeout(r, 700));
+                    }
+                    msgs.push(`${label}exported ${rows.length.toLocaleString()} recurring events \u2192 ${names.join(', ')}${note}`);
                 }
-                status.innerText = `Exported ${rows.length.toLocaleString()} recurring events \u2192 ${names.join(', ')}${note}`;
             }
+            status.innerText = msgs.map(m => m.charAt(0) === '\u201c' ? m : 'E' + m.slice(1)).join('\n');
         } catch (err) {
             console.error(err);
             status.innerText = 'Export failed: ' + (err && err.message ? err.message : err);
@@ -2638,6 +2839,17 @@
     function horImportApply(doc, append) {
         const used = new Set(append ? horEntries.map(e => e.id) : []);
         const idMap = new Map();
+        // schedules are matched by name when appending, so the same schedule is not added twice
+        const setMap = new Map();
+        const baseSets = append ? horSets.slice() : [];
+        (Array.isArray(doc.sets) ? doc.sets.slice(0, HOR_SETMAX) : []).forEach(raw => {
+            const name = String((raw && raw.name) || '').trim().slice(0, 40);
+            if (!name) return;
+            let hit = baseSets.find(s => s.name.toLowerCase() === name.toLowerCase());
+            if (!hit) { if (baseSets.length >= HOR_SETMAX) return; hit = { id: horNewId(), name }; baseSets.push(hit); }
+            setMap.set(String(raw.id || ''), hit.id);
+        });
+        const mapSets = arr => Array.isArray(arr) ? [...new Set(arr.map(x => setMap.get(String(x))).filter(Boolean))] : [];
         const incoming = doc.entries.map(raw => {
             const oldId = String(raw.id || '');
             let id = /^[A-Za-z0-9]{1,16}$/.test(oldId) && !used.has(oldId) ? oldId : horNewId();
@@ -2652,7 +2864,8 @@
                 link: String(raw.link || ''), rel: ['beforeStart', 'afterEnd', 'afterStart'].includes(raw.rel) ? raw.rel : 'beforeStart',
                 dur: Math.round(num(raw.dur, 30, 1, 1440)),
                 required: raw.required !== false, lead: Math.round(num(raw.lead, 0, 0, 1440)), skipAsleep: !!raw.skipAsleep,
-                days: Array.isArray(raw.days) ? [...new Set(raw.days.map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [0, 1, 2, 3, 4, 5, 6]
+                days: Array.isArray(raw.days) ? [...new Set(raw.days.map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [0, 1, 2, 3, 4, 5, 6],
+                sets: mapSets(raw.sets)
             };
         });
         const usedS = new Set(append ? horSleeps.map(s => s.id) : []);
@@ -2665,17 +2878,24 @@
             usedS.add(id);
             return horNewSleep({
                 id, title: String(raw.title || 'Sleep').slice(0, 80), need: n(raw.need, 8, 1, 16),
+                flex: !!raw.flex, needMin: n(raw.needMin, 7.5, 1, 16), needMax: n(raw.needMax, 8.5, 1, 16),
                 wakeMode: oneOf(raw.wakeMode, ['auto', 'event', 'clock'], 'auto'), wakeEvent: idMap.get(String(raw.wakeEvent || '')) || '',
-                wakeClock: hm(raw.wakeClock, '06:00'), buffer: Math.round(n(raw.buffer, 15, 0, 600)), dayStart: hm(raw.dayStart, '03:00'),
+                wakeClock: hm(raw.wakeClock, '06:00'), buffer: Math.round(n(raw.buffer, 15, 0, 600)),
+                ebed: hm(raw.ebed, ''), lbed: hm(raw.lbed, ''), ewake: hm(raw.ewake, ''), lwake: hm(raw.lwake, ''),
                 bedMode: oneOf(raw.bedMode, ['calc', 'clock', 'anchor'], 'calc'), bedClock: hm(raw.bedClock, '22:00'),
                 bedAnchor: horOkAnchor(raw.bedAnchor) && raw.bedAnchor !== 'fixed' && raw.bedAnchor !== 'link' ? raw.bedAnchor : 'night0',
                 bedOff: n(raw.bedOff, 0, -1440, 1440), bedUnit: raw.bedUnit === 'hr' ? 'hr' : 'min', after: oneOf(raw.after, ['limit', 'need'], 'limit'),
-                days: Array.isArray(raw.days) ? [...new Set(raw.days.map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [0, 1, 2, 3, 4, 5, 6]
+                days: Array.isArray(raw.days) ? [...new Set(raw.days.map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [0, 1, 2, 3, 4, 5, 6],
+                sets: mapSets(raw.sets)
             });
         });
         incoming.forEach(e => { e.link = idMap.get(e.link) || ''; });
         horEntries = append ? horEntries.concat(incoming) : incoming;
         horSleeps = append ? horSleeps.concat(incomingSleeps) : incomingSleeps;
+        horSets = baseSets;
+        const wanted = setMap.get(String(doc.activeSet || ''));
+        if (!append) horActiveSet = wanted || (horSets[0] ? horSets[0].id : '');
+        else if (!horSets.some(s => s.id === horActiveSet)) horActiveSet = horSets[0] ? horSets[0].id : '';
         if (!append && doc.settings) {
             const s = doc.settings, set = (id, v, ok) => { if (ok.includes(String(v))) document.getElementById(id).value = String(v); };
             set('horGrouping', s.grouping, ['1', '4', '8', '12', 'adaptive']);

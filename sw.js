@@ -1,4 +1,4 @@
-const CACHE_NAME = 'settclock-v2.13';
+const CACHE_NAME = 'settclock-v2.14';
 const CACHE_ASSETS = [
     './',
     'index.html',
